@@ -54,10 +54,11 @@ async def lifespan(app: FastAPI):
     app.state.total_llm_tokens = 0
     app.state.total_llm_calls = 0
 
-    # Product fetcher — run once on startup only (Scavio free tier: 250 credits/month).
-    # Manual refresh: POST /api/v1/admin/refresh-products
-    from app.services.amazon_fetcher import fetch_and_upsert_products
-    asyncio.create_task(fetch_and_upsert_products())
+    # Product fetcher disabled at startup — Scavio credits exhausted (250/month free tier).
+    # All 97 products are in DB with working images. Re-enable when credits are renewed:
+    #   from app.services.amazon_fetcher import fetch_and_upsert_products
+    #   asyncio.create_task(fetch_and_upsert_products())
+    # Manual refresh still available: POST /api/v1/admin/refresh-products
 
     logger.info("═══ XAI Recommender API ready on port %d ═══", settings.PORT)
 

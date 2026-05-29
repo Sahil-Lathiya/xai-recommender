@@ -85,8 +85,9 @@ function PanelContent({ recommendationId, onClose }) {
               alt={product.name}
               className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
               onError={(e) => {
+                e.target.onerror = null
                 e.target.style.display = 'none'
-                e.target.nextSibling.style.display = 'flex'
+                if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex'
               }}
             />
           ) : null}

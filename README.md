@@ -18,8 +18,8 @@ Every AI recommendation system answers *what*. This one also answers *why*.
 
 XAI Recommender combines an XGBoost learning-to-rank model with SHAP TreeExplainer and GPT-4o-mini to deliver real-time product recommendations with mathematically exact feature-level explanations and plain-English summaries — deployed on a live cloud stack with a React dashboard.
 
-**Live demo:** `https://your-app.vercel.app`  
-**API docs:** `http://YOUR_DROPLET_IP:8000/docs`
+**Live demo:** `https://www.xairecommender.me`  
+**API docs:** `http://178.128.168.101/docs`
 
 ---
 
@@ -161,7 +161,7 @@ LOCAL TRAINING ONLY (never runs on server):
 ### 1. Clone and configure
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/xai-recommender.git
+git clone https://github.com/Sahil-Lathiya/xai-recommender.git
 cd xai-recommender
 ```
 
