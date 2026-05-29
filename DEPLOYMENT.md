@@ -462,8 +462,8 @@ Vercel redeploys automatically on `git push` once connected to GitHub.
 
 | Service | URL |
 |---------|-----|
-| Backend API | `http://YOUR_DROPLET_IP:8000` |
-| API Docs | `http://YOUR_DROPLET_IP:8000/docs` |
-| Health Check | `http://YOUR_DROPLET_IP:8000/health` |
-| Frontend | `https://your-app.vercel.app` |
+| Backend API | `https://api.xairecommender.me` |
+| API Docs | `https://api.xairecommender.me/docs` |
+| Health Check | `https://api.xairecommender.me/health` |
+| Frontend | `https://www.xairecommender.me` |
 | Supabase Dashboard | `https://app.supabase.com/project/kpkpxvjnaptduudgbfcq` |
