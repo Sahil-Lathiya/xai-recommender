@@ -32,7 +32,7 @@ function StarRating({ rating }) {
           }
         />
       ))}
-      <span className="text-slate-400 text-xs ml-1">{rating.toFixed(1)}</span>
+      <span className="text-slate-600 dark:text-slate-400 text-xs ml-1">{rating.toFixed(1)}</span>
     </div>
   )
 }
@@ -91,7 +91,7 @@ export default function ProductCard({ recommendation, onExplain }) {
       transition={{ duration: 0.25 }}
     >
       {/* Product image */}
-      <div className="relative w-full h-44 overflow-hidden rounded-lg bg-slate-700 dark:bg-slate-700">
+      <div className="relative w-full h-44 overflow-hidden rounded-lg bg-slate-200 dark:bg-slate-700">
         <img
           src={product.image_url || '/placeholder-product.svg'}
           alt={product.name}
@@ -112,27 +112,27 @@ export default function ProductCard({ recommendation, onExplain }) {
         <span className={clsx('badge border text-xs', categoryColor)}>
           {product.category}
         </span>
-        <span className="text-slate-100 font-bold text-lg">
+        <span className="text-slate-900 dark:text-slate-100 font-bold text-lg">
           £{product.price != null ? product.price.toFixed(2) : 'N/A'}
         </span>
       </div>
 
       {/* Product name */}
-      <p className="text-slate-100 font-semibold text-sm leading-snug line-clamp-2">
+      <p className="text-slate-900 dark:text-slate-100 font-semibold text-sm leading-snug line-clamp-2">
         {product.name}
       </p>
 
       {/* Rating + review count */}
       <div className="flex items-center justify-between">
         <StarRating rating={product.rating} />
-        <span className="text-slate-500 text-xs">
+        <span className="text-slate-600 dark:text-slate-500 text-xs">
           {product.review_count?.toLocaleString()} reviews
         </span>
       </div>
 
       {/* Top reason teaser */}
       {top_reason && (
-        <p className="text-slate-400 text-xs leading-relaxed line-clamp-2 border-l-2 border-cyan-400/40 pl-2">
+        <p className="text-slate-600 dark:text-slate-400 text-xs leading-relaxed line-clamp-2 border-l-2 border-cyan-500/40 dark:border-cyan-400/40 pl-2">
           {top_reason}
         </p>
       )}

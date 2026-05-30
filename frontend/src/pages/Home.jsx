@@ -55,26 +55,26 @@ function HeroSection() {
       </motion.div>
 
       <motion.h1
-        className="text-4xl sm:text-5xl lg:text-6xl font-bold text-slate-100 mb-4 leading-tight"
+        className="text-4xl sm:text-5xl lg:text-6xl font-bold text-slate-900 dark:text-slate-100 mb-4 leading-tight"
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, delay: 0.15 }}
       >
         AI That{' '}
-        <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-400">
+        <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-blue-500 dark:from-cyan-400 dark:to-blue-400">
           Explains Itself
         </span>
       </motion.h1>
 
       <motion.p
-        className="text-slate-400 text-lg max-w-2xl mx-auto leading-relaxed"
+        className="text-slate-600 dark:text-slate-400 text-lg max-w-2xl mx-auto leading-relaxed"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.5, delay: 0.25 }}
       >
         Real-time XGBoost recommendations with SHAP explanations and GPT-4o-mini
         summaries. Every recommendation shows{' '}
-        <span className="text-slate-300">exactly why</span> it was made.
+        <span className="text-slate-800 dark:text-slate-300">exactly why</span> it was made.
       </motion.p>
     </div>
   )
@@ -95,8 +95,8 @@ function UserSelector({ currentUser, onSelect }) {
           className={clsx(
             'flex items-center gap-2 px-5 py-2.5 rounded-full border text-sm font-medium transition-all duration-200',
             currentUser?.id === user.id
-              ? 'bg-cyan-400/15 border-cyan-400/60 text-cyan-400 shadow-glow'
-              : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500 hover:text-slate-100'
+              ? 'bg-cyan-400/15 border-cyan-400/60 text-cyan-600 dark:text-cyan-400 shadow-glow'
+              : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
           )}
         >
           <span>{user.emoji}</span>
@@ -120,14 +120,14 @@ function RecommendationGrid({ userId }) {
 
   if (isError) {
     return (
-      <div className="flex flex-col items-center justify-center py-24 gap-4 text-slate-400">
+      <div className="flex flex-col items-center justify-center py-24 gap-4 text-slate-600 dark:text-slate-400">
         <AlertCircle size={36} className="text-red-400" />
-        <p className="text-base font-medium text-slate-300">Could not load recommendations</p>
-        <p className="text-sm text-slate-500 max-w-md text-center">{error?.message}</p>
+        <p className="text-base font-medium text-slate-700 dark:text-slate-300">Could not load recommendations</p>
+        <p className="text-sm text-slate-600 dark:text-slate-500 max-w-md text-center">{error?.message}</p>
         <button
           onClick={() => refetch()}
-          className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-600
-                     text-slate-300 rounded-lg text-sm transition-colors"
+          className="flex items-center gap-2 px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600
+                     text-slate-700 dark:text-slate-300 rounded-lg text-sm transition-colors"
         >
           <RefreshCw size={14} />
           Try again
@@ -155,16 +155,16 @@ function RecommendationGrid({ userId }) {
       {/* Header row */}
       <div className="flex items-center justify-between mb-5">
         <div>
-          <h2 className="text-slate-100 font-semibold text-lg">
+          <h2 className="text-slate-900 dark:text-slate-100 font-semibold text-lg">
             {data?.is_new_user ? 'Trending right now' : 'Recommended for you'}
           </h2>
-          <p className="text-slate-400 text-xs mt-0.5">
+          <p className="text-slate-600 dark:text-slate-400 text-xs mt-0.5">
             {data?.is_new_user
               ? 'Trending picks · Personalises as you explore'
               : 'Based on your taste profile · Updates in real time'}
           </p>
           {data && (
-            <p className="text-slate-500 text-xs mt-0.5">
+            <p className="text-slate-600 dark:text-slate-500 text-xs mt-0.5">
               {data.cached ? '⚡ Served from cache' : '🤖 Fresh ML inference'} ·{' '}
               {data.response_time_ms}ms
             </p>
@@ -173,9 +173,9 @@ function RecommendationGrid({ userId }) {
         {!isLoading && (
           <button
             onClick={() => refetch()}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-slate-400
-                       hover:text-slate-200 hover:bg-slate-700/50 rounded-lg text-xs
-                       transition-colors border border-slate-700/50"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-slate-600 dark:text-slate-400
+                       hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/50 rounded-lg text-xs
+                       transition-colors border border-slate-200 dark:border-slate-700/50"
           >
             <RefreshCw size={12} />
             Refresh

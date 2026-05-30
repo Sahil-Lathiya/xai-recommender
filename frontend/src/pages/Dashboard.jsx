@@ -26,12 +26,15 @@ const PAGE_VARIANTS = {
   visible: { opacity: 1, y: 0, transition: { duration: 0.4 } },
 }
 
-function SectionCard({ title, children, className = '' }) {
+function SectionCard({ title, badge, children, className = '' }) {
   return (
     <div className={`card p-5 ${className}`}>
-      <h3 className="text-slate-300 text-sm font-semibold uppercase tracking-wide mb-4">
-        {title}
-      </h3>
+      <div className="flex items-center gap-2 mb-4">
+        <h3 className="text-slate-700 dark:text-slate-300 text-sm font-semibold uppercase tracking-wide">
+          {title}
+        </h3>
+        {badge}
+      </div>
       {children}
     </div>
   )
@@ -39,8 +42,8 @@ function SectionCard({ title, children, className = '' }) {
 
 function LoadingState() {
   return (
-    <div className="flex flex-col items-center justify-center py-32 gap-3 text-slate-400">
-      <Loader2 size={32} className="animate-spin text-cyan-400" />
+    <div className="flex flex-col items-center justify-center py-32 gap-3 text-slate-600 dark:text-slate-400">
+      <Loader2 size={32} className="animate-spin text-cyan-500 dark:text-cyan-400" />
       <p className="text-sm">Loading dashboard…</p>
     </div>
   )
@@ -48,10 +51,10 @@ function LoadingState() {
 
 function ErrorState({ message }) {
   return (
-    <div className="flex flex-col items-center justify-center py-32 gap-3 text-slate-400">
+    <div className="flex flex-col items-center justify-center py-32 gap-3 text-slate-600 dark:text-slate-400">
       <AlertCircle size={32} className="text-red-400" />
-      <p className="text-sm text-slate-300">Dashboard unavailable</p>
-      <p className="text-xs text-slate-500">{message}</p>
+      <p className="text-sm text-slate-700 dark:text-slate-300">Dashboard unavailable</p>
+      <p className="text-xs text-slate-600 dark:text-slate-500">{message}</p>
     </div>
   )
 }
@@ -233,19 +236,19 @@ export default function Dashboard() {
       <div className="mb-8 flex items-start justify-between">
         <div>
           <div className="flex items-center gap-3 mb-1">
-            <h1 className="text-2xl font-bold text-slate-100">Live Dashboard</h1>
-            <span className="badge bg-amber-400/10 text-amber-400 border border-amber-400/20 text-xs">
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Live Dashboard</h1>
+            <span className="badge bg-amber-400/10 text-amber-500 dark:text-amber-400 border border-amber-400/20 text-xs">
               Admin View — System Metrics
             </span>
           </div>
-          <p className="text-slate-400 text-sm mt-1">
+          <p className="text-slate-600 dark:text-slate-400 text-sm mt-1">
             Real-time system metrics · auto-refreshes every 30s
           </p>
         </div>
         <button
           onClick={() => setAdminAuthenticated(false)}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-slate-400
-                     hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-slate-600 dark:text-slate-400
+                     hover:text-red-500 dark:hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
           title="Exit admin panel"
         >
           <LogOut size={14} />
@@ -288,26 +291,26 @@ export default function Dashboard() {
       {/* Model metrics banner */}
       <div className="card p-4 mb-6 flex flex-wrap items-center gap-6">
         <div className="flex flex-col">
-          <span className="text-slate-500 text-xs uppercase tracking-wide">Model NDCG@10</span>
-          <span className="text-cyan-400 font-bold text-xl">
+          <span className="text-slate-500 dark:text-slate-500 text-xs uppercase tracking-wide">Model NDCG@10</span>
+          <span className="text-cyan-600 dark:text-cyan-400 font-bold text-xl">
             {s.model_ndcg_score > 0 ? s.model_ndcg_score.toFixed(4) : 'Run training'}
           </span>
         </div>
-        <div className="w-px h-8 bg-slate-700 hidden sm:block" />
+        <div className="w-px h-8 bg-slate-200 dark:bg-slate-700 hidden sm:block" />
         <div className="flex flex-col">
-          <span className="text-slate-500 text-xs uppercase tracking-wide">Top Category</span>
-          <span className="text-slate-100 font-bold text-xl">{s.top_category ?? '—'}</span>
+          <span className="text-slate-500 dark:text-slate-500 text-xs uppercase tracking-wide">Top Category</span>
+          <span className="text-slate-900 dark:text-slate-100 font-bold text-xl">{s.top_category ?? '—'}</span>
         </div>
-        <div className="w-px h-8 bg-slate-700 hidden sm:block" />
+        <div className="w-px h-8 bg-slate-200 dark:bg-slate-700 hidden sm:block" />
         <div className="flex flex-col">
-          <span className="text-slate-500 text-xs uppercase tracking-wide">Cache Utilisation</span>
-          <span className="text-emerald-400 font-bold text-xl">
+          <span className="text-slate-500 dark:text-slate-500 text-xs uppercase tracking-wide">Cache Utilisation</span>
+          <span className="text-emerald-600 dark:text-emerald-400 font-bold text-xl">
             {s.cache_hit_rate != null ? `${s.cache_hit_rate}%` : '—'}
           </span>
         </div>
         <div className="ml-auto hidden lg:flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="text-emerald-400 text-xs">System healthy</span>
+          <span className="text-emerald-600 dark:text-emerald-400 text-xs">System healthy</span>
         </div>
       </div>
 
@@ -339,7 +342,18 @@ export default function Dashboard() {
           )}
         </SectionCard>
 
-        <SectionCard title="Daily Performance">
+        <SectionCard
+          title="Daily Performance"
+          badge={
+            <span className="flex items-center gap-1.5">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" />
+              </span>
+              <span className="text-xs text-green-600 dark:text-green-400">Live</span>
+            </span>
+          }
+        >
           {performance.isLoading ? (
             <div className="h-48 flex items-center justify-center text-slate-500">
               <Loader2 size={20} className="animate-spin" />
