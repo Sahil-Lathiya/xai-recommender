@@ -195,6 +195,7 @@ function RecommendationGrid({ userId }) {
               ))
             : recommendations.map((rec, i) => (
                 <motion.div key={rec.recommendation_id}
+                  className="h-full"
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: i * 0.07 }}

@@ -84,7 +84,7 @@ export default function ProductCard({ recommendation, onExplain }) {
 
   return (
     <motion.div
-      className="card p-5 flex flex-col gap-3 cursor-default"
+      className="card p-5 flex flex-col gap-3 cursor-default h-full"
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       whileHover={{ y: -4, boxShadow: '0 8px 32px -4px rgba(0,180,216,0.15)' }}
