@@ -1,7 +1,7 @@
-"""
-SHAP-based explainability engine — production only.
-Uses TreeExplainer (fast, exact) on the saved XGBoost model.
-No LIME, no sentence-transformers, no dataset loading.
+"""Optional SHAP explanations backed by a locally trained XGBoost model.
+
+When model artifacts are unavailable, the API returns empty or explicitly
+limited explanation data instead of inventing model outputs.
 """
 import logging
 from datetime import datetime, timedelta, timezone
@@ -290,6 +290,11 @@ class XAIEngine:
         feature = worst["feature"]
         value = worst["raw_value"]
         delta = abs(worst["shap_value"]) * 25
+        if delta < 1:
+            return (
+                "No single measured feature has a material negative effect on this "
+                "recommendation."
+            )
 
         template = COUNTERFACTUAL_TEMPLATES.get(feature)
         if template is None:
@@ -309,39 +314,18 @@ class XAIEngine:
     # ── Fallbacks ───────────────────────────────────────────────────────────────
 
     def _fallback_explanation(self, feature_vector: list[float]) -> dict:
-        contributions = []
-        for i, col in enumerate(FEATURE_COLUMNS):
-            val = float(feature_vector[i]) if i < len(feature_vector) else 0.5
-            sv = (val - 0.5) * 0.08
-            contributions.append({
-                "feature": col,
-                "raw_value": val,
-                "shap_value": sv,
-                "direction": "positive" if sv >= 0 else "negative",
-                "human_label": FEATURE_LABELS.get(col, col),
-            })
-        contributions.sort(key=lambda x: abs(x["shap_value"]), reverse=True)
+        # Never manufacture feature attributions when the model is unavailable.
         return {
             "base_value": 0.5,
-            "feature_contributions": contributions,
-            "top_3_reasons": [self._format_reason(c) for c in contributions[:3]],
-            "confidence_score": 65,
-            "counterfactual": (
-                "Interact with more products to improve recommendation accuracy."
-            ),
+            "feature_contributions": [],
+            "top_3_reasons": ["Model explanation is temporarily unavailable"],
+            "confidence_score": 50,
+            "counterfactual": "Counterfactual unavailable while the model is offline.",
         }
 
     def _fallback_global_importance(self) -> list[dict]:
-        defaults = [0.22, 0.18, 0.20, 0.15, 0.10, 0.07, 0.05, 0.03]
-        items = []
-        for i, col in enumerate(FEATURE_COLUMNS):
-            items.append({
-                "feature_name": col,
-                "importance_score": defaults[i],
-                "rank": i + 1,
-                "description": FEATURE_LABELS.get(col, col),
-            })
-        return items
+        # Empty is more honest than fabricated importance values.
+        return []
 
 
 # Module-level singleton — imported by main.py lifespan

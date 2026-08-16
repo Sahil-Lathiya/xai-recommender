@@ -11,13 +11,6 @@ const CATEGORY_COLORS = {
   Home:        'bg-amber-400/15 text-amber-400 border-amber-400/30',
 }
 
-const CATEGORY_EMOJI = {
-  Electronics: '📱',
-  Books:       '📚',
-  Clothing:    '👗',
-  Home:        '🏠',
-}
-
 function StarRating({ rating }) {
   return (
     <div className="flex items-center gap-0.5">
@@ -53,24 +46,20 @@ function ConfidencePill({ score }) {
 }
 
 export default function ProductCard({ recommendation, onExplain }) {
-  const { product, score, confidence_score, top_reason, recommendation_id } =
+  const { product, confidence_score, top_reason, recommendation_id } =
     recommendation
 
   const loggedInUser = useAppStore((s) => s.loggedInUser)
   const currentUser  = useAppStore((s) => s.currentUser)
-  const accessToken  = useAppStore((s) => s.accessToken)
 
   // Resolve active user: prefer logged-in user, fall back to demo selector
   const userId = loggedInUser?.user_id ?? currentUser?.id ?? null
-  const token  = accessToken ?? null
-
-  const trackAndRefresh = useTrackAndRefresh(userId, token)
+  const trackAndRefresh = useTrackAndRefresh(userId)
 
   const categoryColor =
     CATEGORY_COLORS[product.category] ||
     'bg-slate-600/20 text-slate-400 border-slate-600/30'
 
-  const fallbackEmoji = CATEGORY_EMOJI[product.category] || '📦'
   const amazonUrl = product.amazon_url || null
 
   function handleWhyClick() {

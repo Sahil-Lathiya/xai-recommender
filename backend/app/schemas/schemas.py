@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -18,6 +18,10 @@ class UserRegisterRequest(BaseModel):
 class UserLoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class DemoLoginRequest(BaseModel):
+    persona: Literal["tech", "books", "fashion"]
 
 
 class UserResponse(BaseModel):
@@ -161,8 +165,8 @@ class DashboardStatsResponse(BaseModel):
     total_users: int
     avg_confidence_score: float
     top_category: str
-    model_ndcg_score: float
-    cache_hit_rate: float
+    model_ndcg_score: Optional[float]
+    cache_utilisation_pct: float
     estimated_api_cost_today_usd: float
 
 
@@ -175,8 +179,8 @@ class DayPerformance(BaseModel):
 
 class ModelPerformanceResponse(BaseModel):
     days: list[DayPerformance]
-    overall_ndcg: float
-    overall_precision_at_5: float
+    overall_ndcg: Optional[float]
+    overall_precision_at_5: Optional[float]
 
 
 # ── Profile Detail ─────────────────────────────────────────────────────────────

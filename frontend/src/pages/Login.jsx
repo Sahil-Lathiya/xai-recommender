@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { LogIn, Loader2, AlertCircle } from 'lucide-react'
-import { loginUser } from '../services/api'
-import useAppStore from '../store/appStore'
+import { loginDemoUser, loginUser } from '../services/api'
+import useAppStore, { DEMO_USERS } from '../store/appStore'
 
 export default function Login() {
   const navigate = useNavigate()
@@ -13,6 +13,7 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [demoLoading, setDemoLoading] = useState('')
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -29,6 +30,28 @@ export default function Login() {
       setError(err.message || 'Login failed')
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleDemoLogin(user) {
+    setError('')
+    setDemoLoading(user.persona)
+    try {
+      const data = await loginDemoUser(user.persona)
+      login(
+        {
+          email: user.email,
+          name: data.name,
+          is_admin: data.is_admin,
+          user_id: data.user_id,
+        },
+        data.access_token
+      )
+      navigate('/')
+    } catch (err) {
+      setError(err.message || 'Demo login failed')
+    } finally {
+      setDemoLoading('')
     }
   }
 
@@ -119,16 +142,32 @@ export default function Login() {
           </p>
         </div>
 
-        {/* Demo hint */}
+        {/* Stable, read-only demo personas */}
         <div className="mt-4 card p-4">
           <p className="text-slate-500 text-xs text-center mb-2 font-medium uppercase tracking-wide">
-            Demo credentials
+            Try a read-only demo
           </p>
-          <div className="space-y-1.5 text-xs text-slate-400 text-center">
-            <p><span className="text-slate-300">tech@demo.xai</span> · Demo1234!</p>
-            <p><span className="text-slate-300">books@demo.xai</span> · Demo1234!</p>
-            <p><span className="text-slate-300">fashion@demo.xai</span> · Demo1234!</p>
+          <div className="grid grid-cols-3 gap-2">
+            {DEMO_USERS.map((user) => (
+              <button
+                key={user.persona}
+                type="button"
+                disabled={Boolean(demoLoading)}
+                onClick={() => handleDemoLogin(user)}
+                className="rounded-lg border border-slate-700 px-2 py-2 text-xs text-slate-300
+                           hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-50"
+              >
+                {demoLoading === user.persona ? (
+                  <Loader2 size={14} className="animate-spin mx-auto" />
+                ) : (
+                  <><span className="block text-base">{user.emoji}</span>{user.name.split(' ')[0]}</>
+                )}
+              </button>
+            ))}
           </div>
+          <p className="text-slate-500 text-[11px] text-center mt-3">
+            Shared demo data cannot be changed.
+          </p>
         </div>
       </motion.div>
     </div>

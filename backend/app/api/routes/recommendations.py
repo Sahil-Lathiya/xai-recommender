@@ -1,5 +1,7 @@
 import logging
 import math
+import hashlib
+import json
 import time
 import uuid
 from typing import Optional
@@ -7,7 +9,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import desc, func, select, text
 
-from app.api.deps import DBSession
+from app.api.deps import CurrentUser, DBSession
 from app.db.models import Product, Recommendation, User, UserInteraction
 from app.ml.cache import recommendation_cache
 from app.ml.recommender import model_manager
@@ -160,8 +162,15 @@ async def _cold_start_response(
 async def get_recommendations(
     request: RecommendationRequest,
     db: DBSession,
+    current_user: CurrentUser,
 ) -> RecommendationResponse:
     start = time.perf_counter()
+
+    if current_user.id != request.user_id and not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot request recommendations for another user",
+        )
 
     user = await db.get(User, request.user_id)
     if user is None:
@@ -228,7 +237,7 @@ async def get_recommendations(
             f"rec:{request.user_id}:{product_data['id']}",
         )
 
-        shap_result = xai_engine.explain(feature_vector, str(rec_id))
+        shap_result = dict(xai_engine.explain(feature_vector, str(rec_id)))
 
         # Cold-start: fixed confidence + trending reason (< 5 interactions)
         if is_new_user:
@@ -241,6 +250,26 @@ async def get_recommendations(
             confidence = _score_to_confidence(score, rank)
             top_reason = _card_reason(product_data, user_stats, is_new_user)
 
+        # The card and detail panel must use one canonical confidence value.
+        shap_result["confidence_score"] = confidence
+        fingerprint_payload = {
+            "product_id": str(product_data["id"]),
+            "name": product_data["name"],
+            "price": product_data["price"],
+            "rating": product_data["rating"],
+            "review_count": product_data["review_count"],
+            "feature_vector": feature_vector,
+            "confidence_score": confidence,
+        }
+        input_fingerprint = hashlib.sha256(
+            json.dumps(fingerprint_payload, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        stored_explanation = {
+            "feature_vector": feature_vector,
+            "shap_result": shap_result,
+            "input_fingerprint": input_fingerprint,
+        }
+
         try:
             existing = await db.get(Recommendation, rec_id)
             if existing is None:
@@ -249,12 +278,12 @@ async def get_recommendations(
                     user_id=request.user_id,
                     product_id=product_data["id"],
                     score=score,
-                    shap_values={
-                        "feature_vector": feature_vector,
-                        "shap_result": shap_result,
-                    },
+                    shap_values=stored_explanation,
                 )
                 db.add(rec)
+            else:
+                existing.score = score
+                existing.shap_values = stored_explanation
         except Exception as exc:
             logger.warning("Recommendation persist skipped: %s", exc)
 
@@ -301,7 +330,13 @@ async def get_recommendations(
 async def get_recommendation_history(
     user_id: uuid.UUID,
     db: DBSession,
+    current_user: CurrentUser,
 ) -> RecommendationHistoryResponse:
+    if current_user.id != user_id and not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot access another user's recommendation history",
+        )
     user = await db.get(User, user_id)
     if user is None:
         raise HTTPException(

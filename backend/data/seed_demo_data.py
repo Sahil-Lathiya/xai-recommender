@@ -5,8 +5,8 @@
 #   py -3.11 backend/data/seed_demo_data.py
 #
 # What this script does:
-#   1. Generates real bcrypt password hashes for all demo users
-#   2. Upserts users with correct hashed passwords (fixes SQL placeholders)
+#   1. Generates random, unusable password hashes for all demo users
+#   2. Upserts users for the dedicated read-only demo-login flow
 #   3. Upserts all 20 products (idempotent — safe to run again)
 #   4. Inserts 30 demo interactions if not already present
 #
@@ -21,6 +21,7 @@
 import json
 import logging
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -71,12 +72,6 @@ except ImportError:
 
 def _hash_password(password: str) -> str:
     return _bcrypt.hashpw(password.encode(), _bcrypt.gensalt(12)).decode()
-
-
-def _verify_password(password: str, hashed: str) -> bool:
-    return _bcrypt.checkpw(password.encode(), hashed.encode())
-
-DEMO_PASSWORD = "Demo1234!"
 
 
 # ── Data ──────────────────────────────────────────────────────────────────────
@@ -267,13 +262,9 @@ def seed_products() -> None:
 
 
 def seed_users() -> None:
-    logger.info("Generating bcrypt hashes for %d demo users (password: %s)...",
-                len(DEMO_USERS), DEMO_PASSWORD)
-    hashed = _hash_password(DEMO_PASSWORD)
-    logger.info("Hash generated: %s", hashed[:20] + "...")
-
+    logger.info("Generating disabled random credentials for %d demo users...", len(DEMO_USERS))
     users_with_passwords = [
-        {**u, "hashed_password": hashed}
+        {**u, "hashed_password": _hash_password(secrets.token_urlsafe(32))}
         for u in DEMO_USERS
     ]
 
@@ -282,17 +273,6 @@ def seed_users() -> None:
         on_conflict="id",
     ).execute()
     logger.info("Users seeded: %d rows", len(resp.data) if resp.data else 0)
-
-    # Verify login works
-    for u in DEMO_USERS:
-        row = client.table("users").select("hashed_password").eq("id", u["id"]).execute()
-        if row.data:
-            stored_hash = row.data[0]["hashed_password"]
-            ok = _verify_password(DEMO_PASSWORD, stored_hash)
-            logger.info("  ✓ Login check for %-20s: %s", u["name"], "PASS" if ok else "FAIL")
-        else:
-            logger.warning("  ✗ User not found in DB: %s", u["name"])
-
 
 def seed_interactions() -> None:
     logger.info("Seeding %d interactions...", len(DEMO_INTERACTIONS))
@@ -368,9 +348,7 @@ def main() -> None:
     logger.info("╔══════════════════════════════════════════════╗")
     logger.info("║  Seeding complete!                          ║")
     logger.info("║                                             ║")
-    logger.info("║  Demo login credentials:                    ║")
-    logger.info("║  Email:    tech@demo.xai                    ║")
-    logger.info("║  Password: Demo1234!                        ║")
+    logger.info("║  Demo personas use /users/demo-login.       ║")
     logger.info("╚══════════════════════════════════════════════╝")
 
 

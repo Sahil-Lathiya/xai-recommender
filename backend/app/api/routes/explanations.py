@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 
-from app.api.deps import DBSession
+from app.api.deps import CurrentUser, DBSession
 from app.db.models import Explanation, Product, Recommendation, UserInteraction
 from app.ml.llm_explainer import llm_explainer
 from app.ml.xai_engine import FEATURE_LABELS, xai_engine
@@ -23,12 +23,35 @@ router = APIRouter()
 
 
 @router.get(
+    "/explain/global/feature-importance",
+    response_model=GlobalFeatureImportanceResponse,
+)
+async def get_global_feature_importance() -> GlobalFeatureImportanceResponse:
+    """Return model-derived importance data, or an empty list when offline."""
+    features_data = xai_engine.global_importance()
+    features = [
+        GlobalFeatureItem(
+            feature_name=feature["feature_name"],
+            importance_score=feature["importance_score"],
+            rank=feature["rank"],
+            description=feature["description"],
+        )
+        for feature in features_data
+    ]
+    return GlobalFeatureImportanceResponse(
+        features=features,
+        cached_until=datetime.now(timezone.utc) + timedelta(hours=24),
+    )
+
+
+@router.get(
     "/explain/{recommendation_id}",
     response_model=ExplanationResponse,
 )
 async def get_explanation(
     recommendation_id: uuid.UUID,
     db: DBSession,
+    current_user: CurrentUser,
 ) -> ExplanationResponse:
     # Fetch recommendation + product in one query
     result = await db.execute(
@@ -44,6 +67,11 @@ async def get_explanation(
         )
 
     rec, product = row
+    if current_user.id != rec.user_id and not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot access another user's explanation",
+        )
 
     # Extract stored feature vector + pre-computed SHAP (saved when recommendation was made)
     stored = rec.shap_values or {}
@@ -54,6 +82,7 @@ async def get_explanation(
     shap_result: dict = stored.get("shap_result") or xai_engine.explain(
         feature_vector, str(recommendation_id)
     )
+    input_fingerprint = stored.get("input_fingerprint", "")
 
     # Check if LLM explanation already exists in DB
     existing_exp = await db.execute(
@@ -61,7 +90,14 @@ async def get_explanation(
     )
     existing = existing_exp.scalar_one_or_none()
 
-    if existing:
+    existing_is_current = bool(
+        existing
+        and input_fingerprint
+        and isinstance(existing.shap_json, dict)
+        and existing.shap_json.get("input_fingerprint") == input_fingerprint
+    )
+
+    if existing_is_current:
         llm_text = existing.llm_explanation
         counterfactual = existing.counterfactual or shap_result.get("counterfactual", "")
     else:
@@ -108,13 +144,20 @@ async def get_explanation(
 
         # Persist explanation
         try:
-            new_exp = Explanation(
-                recommendation_id=recommendation_id,
-                shap_json=shap_result,
-                llm_explanation=llm_text,
-                counterfactual=counterfactual,
-            )
-            db.add(new_exp)
+            persisted_shap = {**shap_result, "input_fingerprint": input_fingerprint}
+            if existing:
+                existing.shap_json = persisted_shap
+                existing.llm_explanation = llm_text
+                existing.counterfactual = counterfactual
+            else:
+                db.add(
+                    Explanation(
+                        recommendation_id=recommendation_id,
+                        shap_json=persisted_shap,
+                        llm_explanation=llm_text,
+                        counterfactual=counterfactual,
+                    )
+                )
             await db.commit()
         except Exception as exc:
             logger.warning("Explanation persist failed: %s", exc)
@@ -153,30 +196,5 @@ async def get_explanation(
         llm_explanation=llm_text,
         counterfactual=counterfactual,
         confidence_score=int(shap_result.get("confidence_score", 65)),
-        powered_by="XGBoost + SHAP + GPT-4o-mini",
-    )
-
-
-@router.get(
-    "/explain/global/feature-importance",
-    response_model=GlobalFeatureImportanceResponse,
-)
-async def get_global_feature_importance() -> GlobalFeatureImportanceResponse:
-    features_data = xai_engine.global_importance()
-
-    features = [
-        GlobalFeatureItem(
-            feature_name=f["feature_name"],
-            importance_score=f["importance_score"],
-            rank=f["rank"],
-            description=f["description"],
-        )
-        for f in features_data
-    ]
-
-    cached_until = datetime.now(timezone.utc) + timedelta(hours=24)
-
-    return GlobalFeatureImportanceResponse(
-        features=features,
-        cached_until=cached_until,
+        powered_by="XGBoost + SHAP + GPT-4o-mini with deterministic fallback",
     )

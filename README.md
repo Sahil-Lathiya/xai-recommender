@@ -1,369 +1,151 @@
 # XAI Recommender
 
-**Production-grade Explainable AI Product Recommendation System**
+A deployed explainable-ranking demo built with FastAPI, React, XGBoost and SHAP.
 
-[![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev)
-[![XGBoost](https://img.shields.io/badge/XGBoost-2.0-FF6600?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PC9zdmc+)](https://xgboost.readthedocs.io)
-[![SHAP](https://img.shields.io/badge/SHAP-0.45-FF4B4B)](https://shap.readthedocs.io)
-[![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com)
-[![Deployed on DigitalOcean](https://img.shields.io/badge/Deployed-DigitalOcean-0080FF?logo=digitalocean&logoColor=white)](https://digitalocean.com)
-[![Vercel](https://img.shields.io/badge/Frontend-Vercel-000000?logo=vercel&logoColor=white)](https://vercel.com)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[Open the live demo](https://www.xairecommender.me) · [Read the API docs](https://api.xairecommender.me/docs)
 
----
+> Portfolio project, not a commercial recommendation service. Product details and shared personas are curated for demonstration. Model scores are ranking signals, not purchase guarantees.
 
-Every AI recommendation system answers *what*. This one also answers *why*.
+## What the demo proves
 
-XAI Recommender combines an XGBoost learning-to-rank model with SHAP TreeExplainer and GPT-4o-mini to deliver real-time product recommendations with mathematically exact feature-level explanations and plain-English summaries — deployed on a live cloud stack with a React dashboard.
+- authenticated recommendation and profile flows;
+- server-enforced ownership checks for user-specific data;
+- server-enforced role-based access control for administration;
+- XGBoost ranking with local SHAP feature attributions;
+- optional GPT-4o-mini summaries with a deterministic fallback;
+- a three-persona demo with read-only interaction histories;
+- responsive React UI, Docker packaging and automated quality checks.
 
-**Live demo:** `https://www.xairecommender.me`  
-**API docs:** `http://178.128.168.101/docs`
+## Recruiter walkthrough
 
----
+1. Open the live demo.
+2. Choose **Tech**, **Books** or **Fashion** - no shared password is required.
+3. Compare recommendation cards and their canonical match values.
+4. Select **Why Recommended?** to inspect feature contributions and the plain-English summary.
+5. Switch persona and confirm that the recommendations change without changing shared demo data.
+
+The admin dashboard is deliberately invisible to normal users. It requires a real administrator JWT verified by the API.
 
 ## Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                         CLIENT (Vercel CDN)                     │
-│                                                                 │
-│  React 18 + Vite  ·  TailwindCSS  ·  Framer Motion            │
-│  Zustand (state)  ·  React Query (cache)  ·  Recharts          │
-│                                                                 │
-│  ┌──────────┐  ┌────────────────┐  ┌──────────────────────┐   │
-│  │   Home   │  │   Dashboard    │  │   ProductDetail      │   │
-│  │ 5 cards  │  │ KPIs + charts  │  │ Full explanation     │   │
-│  └──────────┘  └────────────────┘  └──────────────────────┘   │
-└───────────────────────────┬─────────────────────────────────────┘
-                            │ HTTPS / Axios
-                            ▼
-┌─────────────────────────────────────────────────────────────────┐
-│              BACKEND API  (DigitalOcean Droplet, Frankfurt)     │
-│                 FastAPI · Uvicorn 2 workers · Docker            │
-│                                                                 │
-│  POST /api/v1/recommendations   ──► ModelManager               │
-│  GET  /api/v1/explain/{id}      ──► XAIEngine + LLMExplainer   │
-│  GET  /api/v1/dashboard/stats   ──► DashboardRouter            │
-│  GET  /health                   ──► HealthCheck                 │
-│                                                                 │
-│  ┌─────────────────────────────────────────────────────────┐   │
-│  │                    ML Layer                             │   │
-│  │                                                         │   │
-│  │  XGBRanker ──► SHAP TreeExplainer ──► LLM Explainer    │   │
-│  │  (rank:pairwise, 200 trees, 8 features)   (GPT-4o-mini) │   │
-│  │                                                         │   │
-│  │  TTLCache ×4: recs(300s) · explain(3600s) ·            │   │
-│  │              embed(3600s) · global(86400s)              │   │
-│  └─────────────────────────────────────────────────────────┘   │
-└───────────────────────────┬─────────────────────────────────────┘
-                            │ asyncpg / SQLAlchemy
-                            ▼
-┌─────────────────────────────────────────────────────────────────┐
-│              DATABASE  (Supabase, West Europe)                  │
-│              PostgreSQL · pgvector · Row Level Security         │
-│                                                                 │
-│  users  ·  products  ·  user_interactions                      │
-│  recommendations (JSONB shap_values)  ·  explanations          │
-└─────────────────────────────────────────────────────────────────┘
-
-LOCAL TRAINING ONLY (never runs on server):
-  py -3.11 scripts/train_local.py
-  Amazon Reviews 2023 (50k rows) → 8 features → XGBRanker
-  → saved_model.pkl + shap_background.pkl + feature_columns.pkl
+```mermaid
+flowchart LR
+    UI[React + Vite] -->|Bearer JWT| API[FastAPI]
+    API --> DB[(PostgreSQL)]
+    API --> Rank[XGBoost ranker]
+    Rank --> Explain[SHAP]
+    Explain --> Summary[Optional GPT summary]
+    API --> Cache[In-process TTL caches]
 ```
 
----
+| Layer | Implementation |
+|---|---|
+| Frontend | React 18, Vite, Tailwind CSS, React Query, Zustand |
+| API | FastAPI, Pydantic, async SQLAlchemy |
+| Authentication | bcrypt password hashing, signed JWTs, ownership checks |
+| Authorisation | server-side administrator dependency and per-user access checks |
+| Ranking | XGBoost `rank:pairwise` using eight engineered signals |
+| Explainability | SHAP TreeExplainer local attributions |
+| Summary | GPT-4o-mini when configured; deterministic text fallback otherwise |
+| Storage | Supabase-hosted PostgreSQL |
+| Caching | process-local TTL caches for recommendations, explanations and model metadata |
+| Delivery | Docker, DigitalOcean backend, Vercel frontend |
 
-## Features
+The database schema contains an optional pgvector field for future experiments. The current ranking path does **not** claim to use vector search or Redis.
 
-| Feature | Detail |
-|---------|--------|
-| **XGBoost Ranking** | `XGBRanker` with `rank:pairwise`, 200 estimators, 8 hand-engineered features |
-| **SHAP Explanations** | `TreeExplainer` — exact SHAP values, ~5ms per call, no approximation |
-| **GPT-4o-mini Summaries** | LangChain LCEL chain, silent template fallback on any failure |
-| **Counterfactual XAI** | Tells users what would change a recommendation score |
-| **4-layer TTL Cache** | Recommendations, explanations, embeddings, global importance |
-| **Live Dashboard** | KPI cards with count-up animation, area chart, pie chart, performance table |
-| **Deterministic IDs** | `uuid5(user_id + product_id)` → same pair always hits the same cache key |
-| **Always-On** | DigitalOcean Droplet, never sleeps, model loaded once at startup |
-| **Hard Cost Cap** | OpenAI spend hard-capped at $10/month via config |
+## Security model
 
----
+- JWTs are required for recommendations, interactions, profiles, histories and explanations.
+- A normal user cannot request another user's data by changing a UUID.
+- Dashboard and product-refresh routes require a database-backed administrator account.
+- Demo personas use an intentional public token exchange, cannot use password login and cannot record new interactions.
+- Production refuses to start with the development signing key.
+- The deployment script accepts SSH keys only, rejects root deployment and never packages `.env` files.
+- CORS is restricted to configured origins.
 
-## Tech Stack
+This is a portfolio system, so it does not claim the complete control set expected from a regulated or high-scale commercial platform.
+
+## Local setup
+
+### Requirements
+
+- Python 3.11
+- Node.js 20+
+- PostgreSQL database
+- trained model artifacts in `backend/models/`
 
 ### Backend
-| Layer | Technology |
-|-------|-----------|
-| Framework | FastAPI 0.111 + Uvicorn (2 workers) |
-| ML Model | XGBoost 2.0 `XGBRanker` (rank:pairwise) |
-| Explainability | SHAP 0.45 `TreeExplainer` |
-| LLM | LangChain 0.1 + `langchain-openai` + GPT-4o-mini |
-| Database ORM | SQLAlchemy 2.0 async (asyncpg driver) |
-| Database | Supabase PostgreSQL + pgvector |
-| Caching | cachetools `TTLCache` ×4 |
-| Auth | JWT (python-jose) + bcrypt (passlib) |
-| Config | Pydantic `BaseSettings` |
-| Monitoring | psutil memory, request logging middleware |
-| Containerisation | Docker multi-stage build (python:3.11-slim) |
-
-### Frontend
-| Layer | Technology |
-|-------|-----------|
-| Framework | React 18 + Vite 5 |
-| Styling | TailwindCSS 3.4 (dark mode default) |
-| Animation | Framer Motion 11 |
-| Charts | Recharts 2.12 (waterfall, area, bar, pie) |
-| State | Zustand 4.5 with persist middleware |
-| Data fetching | React Query (@tanstack/react-query v5) |
-| HTTP client | Axios 1.6 |
-| Icons | Lucide React |
-| Deployment | Vercel (edge CDN, auto-deploy on push) |
-
-### Infrastructure
-| Service | Plan | Cost |
-|---------|------|------|
-| DigitalOcean Droplet | 2GB RAM / 1 CPU / 50GB SSD / Frankfurt | $12/mo |
-| Supabase | Free tier (500MB DB, 2GB bandwidth) | $0 |
-| Vercel | Free tier (unlimited bandwidth) | $0 |
-| OpenAI API | Hard cap $10/mo (actual: <$1/mo with caching) | <$10/mo |
-| **Total** | | **~$12/mo** |
-
-> All infrastructure costs are covered by the **GitHub Student Developer Pack** ($200 DigitalOcean credit).
-
----
-
-## The 8 Features
-
-| Feature | Description | Source |
-|---------|-------------|--------|
-| `user_avg_rating` | User's mean rating across all interactions | User interaction history |
-| `user_review_count` | Number of products the user has interacted with | User interaction history |
-| `product_avg_rating` | Mean rating for this product across all users | Product aggregate |
-| `product_review_count` | Total number of reviews (popularity signal) | Product aggregate |
-| `category_match` | 1.0 if product matches user's favourite category | Derived |
-| `price_percentile` | Product price rank within the candidate set (0–1) | Derived at inference time |
-| `semantic_similarity` | Cosine similarity proxy between user taste and product | Derived from rating delta |
-| `recency_score` | Exponential decay from user's last interaction date | Derived |
-
----
-
-## Quick Start — Local Development
-
-### Prerequisites
-- Python 3.11 (`py -3.11 --version`)
-- Node.js 18+ (`node --version`)
-- Supabase project (free at [supabase.com](https://supabase.com))
-- OpenAI API key ([platform.openai.com](https://platform.openai.com))
-
-### 1. Clone and configure
 
 ```bash
 git clone https://github.com/Sahil-Lathiya/xai-recommender.git
-cd xai-recommender
+cd xai-recommender/backend
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn app.main:app --reload
 ```
 
-```powershell
-# Backend environment
-Copy-Item backend\.env.example backend\.env
-# Edit backend\.env — fill in SUPABASE_URL, SUPABASE_KEY, SUPABASE_DB_URL, OPENAI_API_KEY
+Use a unique `SECRET_KEY` of at least 32 characters. Never commit the completed `.env`.
 
-# Frontend environment
-Copy-Item frontend\.env.example frontend\.env
-# VITE_API_BASE_URL=http://localhost:8000
-```
+### Frontend
 
-### 2. Run the database migration
-
-1. Open [Supabase Dashboard](https://app.supabase.com) → SQL Editor → New query
-2. Paste contents of `supabase/migrations/001_initial.sql` → Run
-
-### 3. Train the model locally
-
-```powershell
-py -3.11 -m pip install -r backend/requirements.txt
-py -3.11 -m pip install datasets sentence-transformers  # training extras only
-
-py -3.11 scripts/train_local.py
-# Outputs: backend/models/*.pkl (3 files)
-# Runtime: ~5 min on a modern laptop
-```
-
-### 4. Seed demo data
-
-```powershell
-py -3.11 backend/data/seed_demo_data.py
-# Seeds 20 products, 3 demo users, 30 interactions
-# Generates real bcrypt hashes for Demo1234! password
-```
-
-### 5. Run the backend
-
-```powershell
-cd backend
-py -3.11 -m uvicorn app.main:app --reload --port 8000
-# API: http://localhost:8000
-# Docs: http://localhost:8000/docs
-```
-
-### 6. Run the frontend
-
-```powershell
-cd frontend
-npm install
-npm run dev
-# App: http://localhost:5173
-```
-
-### 7. Run the tests
-
-```powershell
-py -3.11 -m pytest backend/tests/test_api.py -v
-# 2 tests run without DB (health + LLM fallback)
-# 10 tests run when backend/.env is configured
-```
-
----
-
-## Production Deployment
-
-Full step-by-step guide: **[DEPLOYMENT.md](DEPLOYMENT.md)**
-
-**TL;DR:**
 ```bash
-# 1. Create DigitalOcean Droplet (Ubuntu 22.04, $12/mo, Frankfurt)
-# 2. SSH in and run the deploy script
-scp scripts/deploy.sh root@YOUR_IP:/tmp/deploy.sh
-ssh root@YOUR_IP "bash /tmp/deploy.sh"
-
-# 3. Upload trained model files from local machine
-bash scripts/upload_models.sh YOUR_DROPLET_IP
-
-# 4. Deploy frontend to Vercel
-cd frontend && npx vercel --prod
-# Set VITE_API_BASE_URL=http://YOUR_DROPLET_IP:8000
+cd frontend
+npm ci
+cp .env.example .env
+npm run dev
 ```
 
----
+### Quality checks
 
-## API Reference
+```bash
+cd backend
+python -m compileall -q app tests
+pytest -q
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `GET` | `/health` | Health check — status, model_loaded, db_connected, memory_mb |
-| `POST` | `/api/v1/recommendations` | Get ranked recommendations for a user |
-| `GET` | `/api/v1/explain/{recommendation_id}` | Full SHAP + LLM explanation |
-| `GET` | `/api/v1/explain/global/feature-importance` | Global XGBoost feature importances |
-| `POST` | `/api/v1/users/register` | Register a new user |
-| `POST` | `/api/v1/users/login` | Login, returns JWT |
-| `POST` | `/api/v1/users/interaction` | Record a user interaction (view/click/purchase/rate) |
-| `GET` | `/api/v1/users/{user_id}/profile` | User profile with interaction stats |
-| `GET` | `/api/v1/dashboard/stats` | Live dashboard KPIs |
-| `GET` | `/api/v1/dashboard/model-performance` | 7-day performance history |
-
-Full interactive docs available at `/docs` (Swagger UI).
-
----
-
-## Demo Users
-
-Pre-seeded users for the showcase — login password for all: `Demo1234!`
-
-| User | Email | Persona |
-|------|-------|---------|
-| Tech Enthusiast 💻 | `tech@demo.xai` | Heavy Electronics interactions → recommends gadgets |
-| Book Lover 📚 | `books@demo.xai` | Heavy Books interactions → recommends non-fiction |
-| Fashion Fan 👗 | `fashion@demo.xai` | Heavy Clothing interactions → recommends apparel |
-
----
-
-## Project Structure
-
-```
-xai-recommender/
-├── backend/
-│   ├── app/
-│   │   ├── api/routes/         # recommendations, explanations, users, dashboard
-│   │   ├── core/               # config (Pydantic Settings), security (JWT + bcrypt)
-│   │   ├── db/                 # SQLAlchemy models, async engine, Supabase client
-│   │   ├── ml/                 # recommender, xai_engine, llm_explainer, cache
-│   │   ├── schemas/            # Pydantic v2 request/response models
-│   │   └── main.py             # FastAPI app, lifespan, middleware
-│   ├── data/
-│   │   └── seed_demo_data.py   # Supabase seeder with real bcrypt hashes
-│   ├── models/                 # *.pkl files (git-ignored, generated by training)
-│   ├── tests/
-│   │   └── test_api.py         # 12-test pytest suite
-│   ├── Dockerfile              # Multi-stage: builder + runtime (non-root user)
-│   ├── requirements.txt
-│   └── pytest.ini
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── Charts/         # SHAPWaterfall, FeatureImportanceChart, RecommendationsOverTime, CategoryPie
-│   │   │   ├── Dashboard/      # KPICard (count-up), ModelPerformanceTable
-│   │   │   ├── ExplanationPanel/  # ExplanationPanel, ConfidenceRing, CounterfactualCard
-│   │   │   ├── Navbar/         # Navbar with dark-mode toggle
-│   │   │   └── ProductCard/    # ProductCard, SkeletonCard
-│   │   ├── hooks/              # useRecommendations, useExplanation
-│   │   ├── pages/              # Home, Dashboard, ProductDetail
-│   │   ├── services/           # api.js (Axios instance)
-│   │   └── store/              # appStore.js (Zustand)
-│   ├── Dockerfile              # dev stage + nginx:alpine production stage
-│   ├── nginx.conf
-│   └── vercel.json
-├── scripts/
-│   ├── train_local.py          # LOCAL ONLY: py -3.11 scripts/train_local.py
-│   ├── deploy.sh               # One-shot Droplet deploy script
-│   └── upload_models.sh        # SCP model files to Droplet
-├── supabase/
-│   └── migrations/
-│       └── 001_initial.sql     # Tables, indexes, RLS, 20 products, 3 users, 30 interactions
-├── docker-compose.yml          # Local development
-├── docker-compose.prod.yml     # Production (memory limits, healthchecks)
-├── DEPLOYMENT.md               # Full deployment guide
-├── DEMO_SCRIPT.md              # Showcase day script with employer Q&A
-└── README.md
+cd ../frontend
+npm run lint
+npm run build
 ```
 
----
+Database integration tests are skipped when `SUPABASE_DB_URL` is absent. Authentication and cryptographic unit tests still run in CI without external credentials.
 
-## Model Performance
+## Model evaluation policy
 
-| Metric | Score |
-|--------|-------|
-| NDCG@10 | *(run `py -3.11 scripts/train_local.py` to generate)* |
-| Precision@5 | *(run `py -3.11 scripts/train_local.py` to generate)* |
-| Training data | 50,000 Amazon Reviews 2023 (All_Beauty subset) |
-| Features | 8 engineered features |
-| Model | XGBRanker (rank:pairwise, 200 estimators, max_depth=6) |
-| Inference latency | ~150ms fresh · <5ms cached |
-| Memory footprint | ~620MB on 2GB Droplet |
+The repository previously displayed a perfect NDCG value produced by a split that allowed aggregate information from the holdout data to enter model features. That number has been removed.
 
----
+Model metrics are shown only when `backend/models/model_metadata.json` exists after a leakage-safe, reproducible evaluation. Until then, the admin dashboard states **Not published** rather than inventing a value.
 
-## Key Design Decisions
+Current limitations:
 
-**Why not sentence-transformers for embeddings at inference time?**  
-They require 1GB+ of RAM and a 2–5 second cold-start. Instead, semantic similarity is computed as a fast rating-delta proxy at inference time. The pgvector column and index are in the schema for future upgrade.
+- the public catalogue is small and curated;
+- recommendation confidence is a normalised presentation of ranking strength, not calibrated probability;
+- process-local caches reset when the API restarts;
+- the demo has not been load-tested for high traffic;
+- product availability and marketplace prices can change.
 
-**Why deterministic recommendation IDs?**  
-`uuid5(NAMESPACE_URL, f"rec:{user_id}:{product_id}")` means the same user–product pair always produces the same UUID. This makes the explanation cache hit across requests and server restarts without any shared state.
+## Repository map
 
-**Why a template LLM fallback?**  
-The LLM call wraps every possible exception. If OpenAI is down, rate-limited, or the hard cost cap is hit, the system generates a coherent two-sentence explanation from the SHAP reasons alone. Users never see an error.
+```text
+backend/
+  app/api/routes/      FastAPI endpoints
+  app/core/            configuration and cryptography
+  app/ml/              ranking, SHAP and cache logic
+  tests/               unit and integration tests
+frontend/
+  src/components/      product, explanation and dashboard UI
+  src/pages/           login, recommendations, profile and admin pages
+scripts/
+  train_local.py       local model-training experiment
+  remote_deploy.py     SSH-key-only deployment for a provisioned server
+supabase/migrations/   PostgreSQL schema
+```
 
-**Why 4 separate TTL caches?**  
-Different data has different staleness tolerance. Recommendations (300s) need to reflect recent interactions. Explanations (3600s) are deterministic once computed. Global feature importance (86400s) only changes when the model is retrained.
+## Responsible presentation
 
----
+The project demonstrates engineering decisions and explainability mechanics. It does not claim mathematically causal explanations, guaranteed uptime, a four-tier distributed cache, active vector retrieval or independently audited production readiness.
 
-## License
+## Licence
 
-MIT — see [LICENSE](LICENSE).
-
----
-
-*Built by Sahil Dineshbhai Lathiya · MSc Business and Data Analytics · Ravensbourne University London · 2026*
+[MIT](LICENSE)
