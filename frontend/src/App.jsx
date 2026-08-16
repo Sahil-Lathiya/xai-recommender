@@ -15,6 +15,13 @@ function ProtectedRoute({ children }) {
   return children
 }
 
+function AdminRoute({ children }) {
+  const loggedInUser = useAppStore((s) => s.loggedInUser)
+  if (!loggedInUser) return <Navigate to="/login" replace />
+  if (!loggedInUser.is_admin) return <Navigate to="/" replace />
+  return children
+}
+
 export default function App() {
   const darkMode = useAppStore((s) => s.darkMode)
 
@@ -43,7 +50,11 @@ export default function App() {
           />
           <Route
             path="/dashboard"
-            element={<Dashboard />}
+            element={
+              <AdminRoute>
+                <Dashboard />
+              </AdminRoute>
+            }
           />
           <Route
             path="/product/:id"

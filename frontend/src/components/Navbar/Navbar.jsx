@@ -91,10 +91,10 @@ export default function Navbar() {
           <XAILogo />
         </Link>
 
-        {/* Centre nav — Recommendations only when logged in; Admin Panel always visible */}
+        {/* Centre nav */}
         <div className="flex items-center gap-1">
           {loggedInUser && navLink('/', 'Recommendations')}
-          {navLink('/dashboard', 'Admin Panel')}
+          {loggedInUser?.is_admin && navLink('/dashboard', 'Admin Panel')}
         </div>
 
         {/* Right actions */}

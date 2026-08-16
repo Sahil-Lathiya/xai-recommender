@@ -4,12 +4,13 @@ import uuid
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 
-from app.api.deps import DBSession
+from app.api.deps import CurrentUser, DBSession
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.models import Product, Recommendation, User, UserInteraction
 from app.schemas.schemas import (
     InteractionRequest,
     InteractionResponse,
+    DemoLoginRequest,
     RecentExplorationItem,
     TokenResponse,
     UserLoginRequest,
@@ -21,6 +22,32 @@ from app.schemas.schemas import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+DEMO_PERSONAS = {
+    "tech": "tech@demo.xai",
+    "books": "books@demo.xai",
+    "fashion": "fashion@demo.xai",
+}
+
+
+def _token_response(user: User) -> TokenResponse:
+    token = create_access_token(data={"sub": str(user.id)})
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        expires_in=1440,
+        user_id=user.id,
+        name=user.name,
+        is_admin=bool(user.is_admin),
+    )
+
+
+def _require_owner_or_admin(current_user: User, user_id: uuid.UUID) -> None:
+    if current_user.id != user_id and not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot access another user's data",
+        )
 
 
 @router.post(
@@ -52,6 +79,12 @@ async def login(request: UserLoginRequest, db: DBSession) -> TokenResponse:
     result = await db.execute(select(User).where(User.email == request.email))
     user = result.scalar_one_or_none()
 
+    if user is not None and user.email in DEMO_PERSONAS.values():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Use the read-only demo login endpoint for demo personas",
+        )
+
     if user is None or not verify_password(request.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -59,15 +92,21 @@ async def login(request: UserLoginRequest, db: DBSession) -> TokenResponse:
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    token = create_access_token(data={"sub": str(user.id)})
-    return TokenResponse(
-        access_token=token,
-        token_type="bearer",
-        expires_in=1440,
-        user_id=user.id,
-        name=user.name,
-        is_admin=bool(user.is_admin),
-    )
+    return _token_response(user)
+
+
+@router.post("/users/demo-login", response_model=TokenResponse)
+async def demo_login(request: DemoLoginRequest, db: DBSession) -> TokenResponse:
+    """Issue a token for an intentionally public, read-only demo persona."""
+    email = DEMO_PERSONAS[request.persona]
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Demo persona is not available",
+        )
+    return _token_response(user)
 
 
 @router.post(
@@ -78,12 +117,25 @@ async def login(request: UserLoginRequest, db: DBSession) -> TokenResponse:
 async def record_interaction(
     request: InteractionRequest,
     db: DBSession,
+    current_user: CurrentUser,
 ) -> InteractionResponse:
+    _require_owner_or_admin(current_user, request.user_id)
+
     user = await db.get(User, request.user_id)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
+        )
+
+    # Shared demo personas are immutable so every recruiter sees the same demo.
+    if user.email in DEMO_PERSONAS.values():
+        return InteractionResponse(
+            id=uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"demo:{request.user_id}:{request.product_id}:{request.action_type}",
+            ),
+            recorded=False,
         )
 
     product = await db.get(Product, request.product_id)
@@ -126,7 +178,9 @@ async def record_interaction(
 async def get_user_profile_detail(
     user_id: uuid.UUID,
     db: DBSession,
+    current_user: CurrentUser,
 ) -> UserProfileDetailResponse:
+    _require_owner_or_admin(current_user, user_id)
     user = await db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
@@ -227,7 +281,9 @@ async def get_user_profile_detail(
 async def get_user_profile(
     user_id: uuid.UUID,
     db: DBSession,
+    current_user: CurrentUser,
 ) -> UserProfileResponse:
+    _require_owner_or_admin(current_user, user_id)
     user = await db.get(User, user_id)
     if user is None:
         raise HTTPException(

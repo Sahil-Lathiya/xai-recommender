@@ -108,7 +108,7 @@ function StaleSessionFallback({ user }) {
       <div className="card p-8 text-center">
         <AlertCircle size={28} className="text-amber-400 mx-auto mb-3" />
         <p className="text-slate-700 dark:text-slate-300 font-medium text-sm mb-1">
-          Profile details couldn't be loaded
+          Profile details could not be loaded
         </p>
         <p className="text-slate-500 dark:text-slate-500 text-xs mb-4">
           Sign out and sign back in to refresh your session.

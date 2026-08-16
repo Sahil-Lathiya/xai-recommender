@@ -1,13 +1,13 @@
-import { Component } from 'react'
+import { Component, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { AlertCircle, RefreshCw } from 'lucide-react'
+import { AlertCircle, Loader2, RefreshCw } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useRecommendations } from '../hooks/useRecommendations'
 import ProductCard from '../components/ProductCard/ProductCard'
 import SkeletonCard from '../components/ProductCard/SkeletonCard'
 import ExplanationPanel from '../components/ExplanationPanel/ExplanationPanel'
 import useAppStore, { DEMO_USERS } from '../store/appStore'
-import { recordInteraction } from '../services/api'
+import { loginDemoUser, recordInteraction } from '../services/api'
 
 class ProductCardErrorBoundary extends Component {
   constructor(props) {
@@ -50,7 +50,7 @@ function HeroSection() {
         transition={{ duration: 0.5, delay: 0.1 }}
       >
         <span className="badge bg-cyan-400/10 text-cyan-400 border border-cyan-400/20 text-xs mb-4">
-          Production-grade XAI System
+          Deployed explainable-ranking demo
         </span>
       </motion.div>
 
@@ -72,15 +72,14 @@ function HeroSection() {
         animate={{ opacity: 1 }}
         transition={{ duration: 0.5, delay: 0.25 }}
       >
-        Real-time XGBoost recommendations with SHAP explanations and GPT-4o-mini
-        summaries. Every recommendation shows{' '}
-        <span className="text-slate-800 dark:text-slate-300">exactly why</span> it was made.
+        XGBoost ranking with SHAP feature attributions and optional GPT-4o-mini
+        summaries. Inspect the signals that influenced each result.
       </motion.p>
     </div>
   )
 }
 
-function UserSelector({ currentUser, onSelect }) {
+function UserSelector({ currentUser, onSelect, loadingPersona }) {
   return (
     <motion.div
       className="flex flex-wrap justify-center gap-3 mb-10"
@@ -92,6 +91,7 @@ function UserSelector({ currentUser, onSelect }) {
         <button
           key={user.id}
           onClick={() => onSelect(user)}
+          disabled={Boolean(loadingPersona)}
           className={clsx(
             'flex items-center gap-2 px-5 py-2.5 rounded-full border text-sm font-medium transition-all duration-200',
             currentUser?.id === user.id
@@ -99,7 +99,9 @@ function UserSelector({ currentUser, onSelect }) {
               : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
           )}
         >
-          <span>{user.emoji}</span>
+          <span>
+            {loadingPersona === user.persona ? <Loader2 size={14} className="animate-spin" /> : user.emoji}
+          </span>
           {user.name}
         </button>
       ))}
@@ -225,7 +227,32 @@ function RecommendationGrid({ userId }) {
 
 export default function Home() {
   const currentUser = useAppStore((s) => s.currentUser)
-  const setCurrentUser = useAppStore((s) => s.setCurrentUser)
+  const switchDemoUser = useAppStore((s) => s.switchDemoUser)
+  const [loadingPersona, setLoadingPersona] = useState('')
+  const [switchError, setSwitchError] = useState('')
+
+  async function handleDemoSelect(user) {
+    if (user.id === currentUser?.id || loadingPersona) return
+    setLoadingPersona(user.persona)
+    setSwitchError('')
+    try {
+      const data = await loginDemoUser(user.persona)
+      switchDemoUser(
+        user,
+        {
+          email: user.email,
+          name: data.name,
+          is_admin: data.is_admin,
+          user_id: data.user_id,
+        },
+        data.access_token
+      )
+    } catch (error) {
+      setSwitchError(error.message || 'Could not switch demo persona')
+    } finally {
+      setLoadingPersona('')
+    }
+  }
 
   return (
     <motion.div
@@ -235,7 +262,14 @@ export default function Home() {
       animate="visible"
     >
       <HeroSection />
-      <UserSelector currentUser={currentUser} onSelect={setCurrentUser} />
+      <UserSelector
+        currentUser={currentUser}
+        onSelect={handleDemoSelect}
+        loadingPersona={loadingPersona}
+      />
+      {switchError && (
+        <p className="text-center text-sm text-red-400 -mt-6 mb-8">{switchError}</p>
+      )}
       <RecommendationGrid userId={currentUser?.id} />
       <ExplanationPanel />
     </motion.div>

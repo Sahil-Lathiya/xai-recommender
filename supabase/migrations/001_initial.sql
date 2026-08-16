@@ -254,9 +254,7 @@ INSERT INTO products (id, name, category, price, rating, description, review_cou
 ON CONFLICT (id) DO NOTHING;
 
 -- ── Seed: 3 Demo Users ────────────────────────────────────────────────────────
--- Passwords are placeholder hashes.
--- Run seed_demo_data.py to replace them with real bcrypt hashes.
--- Login password for all demo users: Demo1234!
+-- Passwords are disabled placeholders. Demo access uses /users/demo-login.
 
 INSERT INTO users (id, email, name, hashed_password) VALUES
 

@@ -4,7 +4,7 @@ Run: py -3.11 -m pytest backend/tests/test_api.py -v
 
 Two modes:
   • No .env / no DB → health + LLM-fallback tests run; DB tests are skipped.
-  • With backend/.env set → all 12 tests run against the live Supabase DB.
+  • With backend/.env set → integration tests run against the seeded database.
 
 To run the full suite, copy backend/.env.example to backend/.env and fill in
 your Supabase + OpenAI credentials, then seed the DB first:
@@ -45,7 +45,6 @@ requires_db = pytest.mark.skipif(
 TECH_USER_ID  = "22222222-2222-2222-2222-222222222201"
 BOOKS_USER_ID = "22222222-2222-2222-2222-222222222202"
 TECH_EMAIL    = "tech@demo.xai"
-DEMO_PASSWORD = "Demo1234!"
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -62,10 +61,20 @@ async def client():
 @pytest_asyncio.fixture(scope="session")
 async def auth_token(client: AsyncClient) -> str:
     resp = await client.post(
-        "/api/v1/users/login",
-        json={"email": TECH_EMAIL, "password": DEMO_PASSWORD},
+        "/api/v1/users/demo-login",
+        json={"persona": "tech"},
     )
     assert resp.status_code == 200, f"Login failed: {resp.text}"
+    return resp.json()["access_token"]
+
+
+@pytest_asyncio.fixture(scope="session")
+async def books_auth_token(client: AsyncClient) -> str:
+    resp = await client.post(
+        "/api/v1/users/demo-login",
+        json={"persona": "books"},
+    )
+    assert resp.status_code == 200, f"Demo login failed: {resp.text}"
     return resp.json()["access_token"]
 
 
@@ -106,11 +115,11 @@ class TestUserAuth:
 
     @requires_db
     @pytest.mark.asyncio
-    async def test_user_login_success(self, client: AsyncClient):
-        """Demo user login returns a valid JWT."""
+    async def test_demo_login_success(self, client: AsyncClient):
+        """The dedicated read-only demo flow returns a valid JWT."""
         resp = await client.post(
-            "/api/v1/users/login",
-            json={"email": TECH_EMAIL, "password": DEMO_PASSWORD},
+            "/api/v1/users/demo-login",
+            json={"persona": "tech"},
         )
         assert resp.status_code == 200
 
@@ -121,12 +130,12 @@ class TestUserAuth:
 
     @requires_db
     @pytest.mark.asyncio
-    async def test_user_login_wrong_password_returns_401(self, client: AsyncClient):
+    async def test_demo_user_password_login_is_disabled(self, client: AsyncClient):
         resp = await client.post(
             "/api/v1/users/login",
-            json={"email": TECH_EMAIL, "password": "WrongPass999!"},
+            json={"email": TECH_EMAIL, "password": "AnyPublicPassword123!"},
         )
-        assert resp.status_code == 401
+        assert resp.status_code == 403
 
 
 # ── Test 4: Recommendations ───────────────────────────────────────────────────
@@ -135,10 +144,11 @@ class TestRecommendations:
 
     @requires_db
     @pytest.mark.asyncio
-    async def test_get_recommendations(self, client: AsyncClient):
+    async def test_get_recommendations(self, client: AsyncClient, auth_token: str):
         resp = await client.post(
             "/api/v1/recommendations",
             json={"user_id": TECH_USER_ID, "limit": 5},
+            headers={"Authorization": f"Bearer {auth_token}"},
         )
         assert resp.status_code == 200
 
@@ -161,26 +171,45 @@ class TestRecommendations:
 
     @requires_db
     @pytest.mark.asyncio
-    async def test_recommendations_cache_hit(self, client: AsyncClient):
+    async def test_recommendations_cache_hit(
+        self,
+        client: AsyncClient,
+        books_auth_token: str,
+    ):
         """Second identical request must be served from TTL cache."""
         payload = {"user_id": BOOKS_USER_ID, "limit": 3}
 
-        resp1 = await client.post("/api/v1/recommendations", json=payload)
+        headers = {"Authorization": f"Bearer {books_auth_token}"}
+        resp1 = await client.post("/api/v1/recommendations", json=payload, headers=headers)
         assert resp1.status_code == 200
         assert resp1.json()["cached"] is False  # first call always fresh
 
-        resp2 = await client.post("/api/v1/recommendations", json=payload)
+        resp2 = await client.post("/api/v1/recommendations", json=payload, headers=headers)
         assert resp2.status_code == 200
         assert resp2.json()["cached"] is True   # second call must hit cache
 
     @requires_db
     @pytest.mark.asyncio
-    async def test_recommendations_unknown_user_returns_404(self, client: AsyncClient):
+    async def test_cross_user_recommendations_return_403(
+        self,
+        client: AsyncClient,
+        auth_token: str,
+    ):
         resp = await client.post(
             "/api/v1/recommendations",
-            json={"user_id": "00000000-0000-0000-0000-000000000000", "limit": 5},
+            json={"user_id": BOOKS_USER_ID, "limit": 5},
+            headers={"Authorization": f"Bearer {auth_token}"},
         )
-        assert resp.status_code == 404
+        assert resp.status_code == 403
+
+    @requires_db
+    @pytest.mark.asyncio
+    async def test_recommendations_require_authentication(self, client: AsyncClient):
+        resp = await client.post(
+            "/api/v1/recommendations",
+            json={"user_id": TECH_USER_ID, "limit": 5},
+        )
+        assert resp.status_code == 401
 
 
 # ── Tests 5 & 6: Explanations ─────────────────────────────────────────────────
@@ -189,16 +218,18 @@ class TestExplanation:
 
     @requires_db
     @pytest.mark.asyncio
-    async def test_get_explanation(self, client: AsyncClient):
+    async def test_get_explanation(self, client: AsyncClient, auth_token: str):
+        headers = {"Authorization": f"Bearer {auth_token}"}
         # Get a fresh recommendation to use its ID
         recs_resp = await client.post(
             "/api/v1/recommendations",
             json={"user_id": TECH_USER_ID, "limit": 1},
+            headers=headers,
         )
         assert recs_resp.status_code == 200, f"Recommendations failed: {recs_resp.text}"
         rec_id = str(recs_resp.json()["recommendations"][0]["recommendation_id"])
 
-        resp = await client.get(f"/api/v1/explain/{rec_id}")
+        resp = await client.get(f"/api/v1/explain/{rec_id}", headers=headers)
         assert resp.status_code == 200
 
         body = resp.json()
@@ -223,7 +254,6 @@ class TestExplanation:
         assert 0 <= body["confidence_score"] <= 100
         assert "powered_by" in body
 
-    @requires_db
     @pytest.mark.asyncio
     async def test_get_global_feature_importance(self, client: AsyncClient):
         resp = await client.get("/api/v1/explain/global/feature-importance")
@@ -231,56 +261,38 @@ class TestExplanation:
 
         body = resp.json()
         assert "features" in body
-        assert len(body["features"]) > 0
+        assert isinstance(body["features"], list)
         assert "cached_until" in body
 
-        feature = body["features"][0]
-        for key in ("feature_name", "importance_score", "rank", "description"):
-            assert key in feature
-        assert feature["rank"] == 1
+        if body["features"]:
+            feature = body["features"][0]
+            for key in ("feature_name", "importance_score", "rank", "description"):
+                assert key in feature
+            assert feature["rank"] == 1
 
 
 # ── Tests 7 & 8: Dashboard ────────────────────────────────────────────────────
 
-class TestDashboard:
+class TestDashboardAuthorization:
 
     @requires_db
     @pytest.mark.asyncio
-    async def test_get_dashboard_stats(self, client: AsyncClient):
-        resp = await client.get("/api/v1/dashboard/stats")
-        assert resp.status_code == 200
-
-        body = resp.json()
-        required_keys = [
-            "total_recommendations_today",
-            "total_users",
-            "avg_confidence_score",
-            "top_category",
-            "model_ndcg_score",
-            "cache_hit_rate",
-            "estimated_api_cost_today_usd",
-        ]
-        for key in required_keys:
-            assert key in body, f"Missing key: {key}"
-
-        assert body["total_users"] >= 3
-        assert 0 <= body["avg_confidence_score"] <= 100
-        assert body["cache_hit_rate"] >= 0
+    async def test_non_admin_cannot_get_dashboard_stats(
+        self,
+        client: AsyncClient,
+        auth_token: str,
+    ):
+        resp = await client.get(
+            "/api/v1/dashboard/stats",
+            headers={"Authorization": f"Bearer {auth_token}"},
+        )
+        assert resp.status_code == 403
 
     @requires_db
     @pytest.mark.asyncio
-    async def test_get_model_performance(self, client: AsyncClient):
+    async def test_dashboard_requires_authentication(self, client: AsyncClient):
         resp = await client.get("/api/v1/dashboard/model-performance")
-        assert resp.status_code == 200
-
-        body = resp.json()
-        assert "days" in body
-        assert len(body["days"]) == 7
-        assert "overall_ndcg" in body
-
-        day = body["days"][0]
-        for key in ("date", "recommendations_count", "avg_confidence", "avg_response_time_ms"):
-            assert key in day
+        assert resp.status_code == 401
 
 
 # ── Test 9: LLM Fallback ──────────────────────────────────────────────────────

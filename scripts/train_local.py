@@ -12,13 +12,14 @@
 #   saved_model.pkl        ← XGBoost ranker
 #   shap_background.pkl    ← SHAP background dataset (50 kmeans points)
 #   feature_columns.pkl    ← ordered list of 8 feature names
+#   model_metadata.json    ← split controls and measured hold-out metrics
 #   demo_products.json     ← 20 seed products for Supabase
 #   demo_users.json        ← 3 demo user profiles for Supabase
 # ============================================================
 
+import hashlib
 import json
 import logging
-import os
 import sys
 import warnings
 from datetime import datetime, timezone
@@ -44,6 +45,7 @@ MODELS_DIR.mkdir(parents=True, exist_ok=True)
 MODEL_PATH = MODELS_DIR / "saved_model.pkl"
 SHAP_BACKGROUND_PATH = MODELS_DIR / "shap_background.pkl"
 FEATURE_COLUMNS_PATH = MODELS_DIR / "feature_columns.pkl"
+MODEL_METADATA_PATH = MODELS_DIR / "model_metadata.json"
 DEMO_PRODUCTS_PATH = MODELS_DIR / "demo_products.json"
 DEMO_USERS_PATH = MODELS_DIR / "demo_users.json"
 
@@ -116,104 +118,124 @@ def load_dataset() -> pd.DataFrame:
     return df
 
 
-# ── Step 2: Feature engineering ────────────────────────────────────────────────
-def engineer_features(df: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
-    logger.info("Engineering features...")
+# ── Step 2: Split before feature engineering ──────────────────────────────────
+def split_interactions(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Hold out complete users before computing any rating-derived feature."""
+    try:
+        from sklearn.model_selection import GroupShuffleSplit
+    except ImportError:
+        logger.error("Install scikit-learn: py -3.11 -m pip install scikit-learn")
+        sys.exit(1)
 
-    # User-level aggregates
-    user_stats = df.groupby("user_id").agg(
-        user_avg_rating=("rating", "mean"),
-        user_review_count=("rating", "count"),
-        user_last_ts=("timestamp", "max"),
-    ).reset_index()
-
-    # Product-level aggregates
-    product_stats = df.groupby("product_id").agg(
-        product_avg_rating=("rating", "mean"),
-        product_review_count=("rating", "count"),
-    ).reset_index()
-
-    # Price simulation (no real price in this dataset — derive from product popularity)
-    product_stats["price_raw"] = (
-        product_stats["product_avg_rating"] * 20
-        + np.random.RandomState(42).uniform(5, 200, len(product_stats))
+    splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
+    train_idx, test_idx = next(splitter.split(df, groups=df["user_id"]))
+    train_df = df.iloc[train_idx].copy()
+    test_df = df.iloc[test_idx].copy()
+    logger.info(
+        "Leakage-safe split: %d train rows / %d test rows (%d held-out users)",
+        len(train_df),
+        len(test_df),
+        test_df["user_id"].nunique(),
     )
-    cat_max = product_stats["price_raw"].max()
-    cat_min = product_stats["price_raw"].min()
-    product_stats["price_percentile"] = (
-        (product_stats["price_raw"] - cat_min) / (cat_max - cat_min + 1e-9)
-    )
+    return train_df, test_df
 
-    # Category assignment from product_id prefix (deterministic)
+
+def _stable_fraction(value: object) -> float:
+    digest = hashlib.sha256(str(value).encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") / float(2**64 - 1)
+
+
+def build_feature_context(train_df: pd.DataFrame) -> dict:
+    """Build reusable aggregates exclusively from the training partition."""
+    user_stats = train_df.groupby("user_id")["rating"].agg(["sum", "count"])
+    product_stats = train_df.groupby("product_id")["rating"].agg(["sum", "count"])
+    return {
+        "global_mean": float(train_df["rating"].mean()),
+        "user_sum": user_stats["sum"].to_dict(),
+        "user_count": user_stats["count"].to_dict(),
+        "product_sum": product_stats["sum"].to_dict(),
+        "product_count": product_stats["count"].to_dict(),
+        "timestamp_min": float(train_df["timestamp"].min()),
+        "timestamp_max": float(train_df["timestamp"].max()),
+    }
+
+
+def engineer_features(
+    df: pd.DataFrame,
+    context: dict,
+    *,
+    leave_one_out: bool,
+) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+    """Create features without allowing a row's label to describe itself."""
+    logger.info("Engineering %s features...", "training" if leave_one_out else "test")
+    merged = df.copy()
+    global_mean = context["global_mean"]
+
+    user_sum = merged["user_id"].map(context["user_sum"]).fillna(0.0)
+    user_count = merged["user_id"].map(context["user_count"]).fillna(0.0)
+    product_sum = merged["product_id"].map(context["product_sum"]).fillna(0.0)
+    product_count = merged["product_id"].map(context["product_count"]).fillna(0.0)
+
+    if leave_one_out:
+        user_sum = user_sum - merged["rating"]
+        user_count = user_count - 1
+        product_sum = product_sum - merged["rating"]
+        product_count = product_count - 1
+
+    merged["user_avg_rating"] = np.where(
+        user_count > 0, user_sum / user_count.clip(lower=1), global_mean
+    )
+    merged["user_review_count"] = user_count.clip(lower=0)
+    merged["product_avg_rating"] = np.where(
+        product_count > 0, product_sum / product_count.clip(lower=1), global_mean
+    )
+    merged["product_review_count"] = product_count.clip(lower=0)
+
     categories = ["Electronics", "Books", "Clothing", "Home"]
-    product_stats["category"] = product_stats["product_id"].apply(
-        lambda pid: categories[hash(str(pid)) % 4]
+    merged["category"] = merged["product_id"].map(
+        lambda value: categories[int(_stable_fraction(value) * len(categories)) % len(categories)]
+    )
+    merged["fav_category"] = merged["user_id"].map(
+        lambda value: categories[int(_stable_fraction(f"user:{value}") * len(categories)) % len(categories)]
+    )
+    merged["category_match"] = (merged["category"] == merged["fav_category"]).astype(float)
+    merged["price_percentile"] = merged["product_id"].map(
+        lambda value: _stable_fraction(f"price:{value}")
     )
 
-    # Join everything onto the interaction dataframe
-    merged = df.merge(user_stats, on="user_id", how="left")
-    merged = merged.merge(product_stats, on="product_id", how="left")
-
-    # User's favourite category
-    user_fav = merged.groupby(["user_id", "category"])["rating"].mean()
-    user_fav_cat = user_fav.groupby("user_id").idxmax().apply(lambda x: x[1])
-    user_fav_cat = user_fav_cat.reset_index()
-    user_fav_cat.columns = ["user_id", "fav_category"]
-    merged = merged.merge(user_fav_cat, on="user_id", how="left")
-    merged["category_match"] = (merged["category"] == merged["fav_category"]).astype(float)
-
-    # Recency score: exponential decay (more recent = higher score)
-    ts_max = merged["timestamp"].max()
-    ts_range = ts_max - merged["timestamp"].min() + 1
-    merged["recency_score"] = np.exp(-3 * (ts_max - merged["timestamp"]) / ts_range)
-
-    # Semantic similarity: cosine similarity proxy using rating correlation
-    # (real embeddings would use OpenAI API — too expensive for 50k rows locally)
-    # We use a deterministic proxy: normalised product rating similarity
-    user_mean = merged["user_avg_rating"].clip(1, 5)
-    product_mean = merged["product_avg_rating"].clip(1, 5)
-    merged["semantic_similarity"] = 1 - abs(user_mean - product_mean) / 4.0
-
-    # Target: binary relevance (rating >= 4 = relevant)
+    ts_min = context["timestamp_min"]
+    ts_range = max(context["timestamp_max"] - ts_min, 1.0)
+    age = (context["timestamp_max"] - merged["timestamp"]).clip(lower=0)
+    merged["recency_score"] = np.exp(-3 * age / ts_range)
+    merged["semantic_similarity"] = 1 - (
+        (merged["user_avg_rating"] - merged["product_avg_rating"]).abs() / 4.0
+    ).clip(0, 1)
     merged["label"] = (merged["rating"] >= 4).astype(int)
 
-    merged = merged.fillna(0)
-
+    # XGBoost ranking groups must be contiguous.
+    merged = merged.sort_values(["user_id", "timestamp", "product_id"]).reset_index(drop=True)
     X = merged[FEATURE_COLUMNS].astype(float)
-    y = merged["label"].values
-
-    # Group sizes for XGBoost ranker (rows per user, in order)
-    groups = merged.groupby("user_id", sort=False).size().values
-
-    logger.info("Feature matrix shape: %s", X.shape)
-    logger.info("Positive labels: %.1f%%", 100 * y.mean())
-    return X, y, groups, merged
+    y = merged["label"].to_numpy()
+    groups = merged.groupby("user_id", sort=False).size().to_numpy()
+    logger.info("Feature matrix shape: %s; positive labels: %.1f%%", X.shape, 100 * y.mean())
+    return X, y, groups
 
 
 # ── Step 3: Train XGBoost Ranker ───────────────────────────────────────────────
-def train_model(X: pd.DataFrame, y: np.ndarray, groups: np.ndarray):
+def train_model(
+    X_train: pd.DataFrame,
+    y_train: np.ndarray,
+    train_groups: np.ndarray,
+    X_test: pd.DataFrame,
+    y_test: np.ndarray,
+    test_groups: np.ndarray,
+):
     logger.info("Training XGBoost Ranker...")
     try:
         import xgboost as xgb
-        from sklearn.model_selection import GroupShuffleSplit
     except ImportError:
-        logger.error("Install xgboost and scikit-learn: py -3.11 -m pip install xgboost scikit-learn")
+        logger.error("Install xgboost: py -3.11 -m pip install xgboost")
         sys.exit(1)
-
-    # Group-aware train/test split
-    gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
-    user_ids_per_row = np.repeat(np.arange(len(groups)), groups)
-
-    train_idx, test_idx = next(gss.split(X, y, groups=user_ids_per_row))
-
-    X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
-    y_train, y_test = y[train_idx], y[test_idx]
-
-    # Recompute group sizes for train/test sets
-    train_user_ids = user_ids_per_row[train_idx]
-    test_user_ids = user_ids_per_row[test_idx]
-    _, train_group_counts = np.unique(train_user_ids, return_counts=True)
-    _, test_group_counts = np.unique(test_user_ids, return_counts=True)
 
     model = xgb.XGBRanker(
         n_estimators=200,
@@ -230,18 +252,18 @@ def train_model(X: pd.DataFrame, y: np.ndarray, groups: np.ndarray):
     model.fit(
         X_train,
         y_train,
-        group=train_group_counts,
+        group=train_groups,
         eval_set=[(X_test, y_test)],
-        eval_group=[test_group_counts],
+        eval_group=[test_groups],
         verbose=False,
     )
 
     logger.info("Training complete. Evaluating...")
-    return model, X_train, X_test, y_test, test_user_ids
+    return model
 
 
 # ── Step 4: Evaluate ───────────────────────────────────────────────────────────
-def evaluate(model, X_test: pd.DataFrame, y_test: np.ndarray, test_user_ids: np.ndarray):
+def evaluate(model, X_test: pd.DataFrame, y_test: np.ndarray, test_groups: np.ndarray):
     try:
         from sklearn.metrics import ndcg_score
     except ImportError:
@@ -253,23 +275,26 @@ def evaluate(model, X_test: pd.DataFrame, y_test: np.ndarray, test_user_ids: np.
     ndcg_scores = []
     precision_scores = []
 
-    unique_users = np.unique(test_user_ids)
-    for uid in unique_users:
-        mask = test_user_ids == uid
-        if mask.sum() < 2:
+    start = 0
+    for group_size in test_groups:
+        stop = start + int(group_size)
+        if group_size < 2:
+            start = stop
             continue
-        y_true_u = y_test[mask].reshape(1, -1)
-        y_score_u = scores[mask].reshape(1, -1)
+        y_true_u = y_test[start:stop].reshape(1, -1)
+        y_score_u = scores[start:stop].reshape(1, -1)
 
         if y_true_u.sum() == 0:
+            start = stop
             continue
 
         ndcg = ndcg_score(y_true_u, y_score_u, k=10)
         ndcg_scores.append(ndcg)
 
-        top5_idx = np.argsort(scores[mask])[::-1][:5]
-        p5 = y_test[mask][top5_idx].mean()
+        top5_idx = np.argsort(scores[start:stop])[::-1][:5]
+        p5 = y_test[start:stop][top5_idx].mean()
         precision_scores.append(p5)
+        start = stop
 
     avg_ndcg = float(np.mean(ndcg_scores)) if ndcg_scores else 0.0
     avg_p5 = float(np.mean(precision_scores)) if precision_scores else 0.0
@@ -278,8 +303,6 @@ def evaluate(model, X_test: pd.DataFrame, y_test: np.ndarray, test_user_ids: np.
     logger.info("  NDCG@10   : %.4f", avg_ndcg)
     logger.info("  Precision@5: %.4f", avg_p5)
     logger.info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-    logger.info("→ Fill these into DEMO_SCRIPT.md before the showcase!")
-
     return avg_ndcg, avg_p5
 
 
@@ -299,12 +322,15 @@ def save_shap_background(model, X_train: pd.DataFrame):
 
 
 # ── Step 6: Save artifacts ─────────────────────────────────────────────────────
-def save_artifacts(model, feature_columns: list):
+def save_artifacts(model, feature_columns: list, metadata: dict):
     joblib.dump(model, MODEL_PATH)
     logger.info("Model saved → %s (%.1f MB)", MODEL_PATH, MODEL_PATH.stat().st_size / 1e6)
 
     joblib.dump(feature_columns, FEATURE_COLUMNS_PATH)
     logger.info("Feature columns saved → %s", FEATURE_COLUMNS_PATH)
+
+    MODEL_METADATA_PATH.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    logger.info("Evaluation metadata saved → %s", MODEL_METADATA_PATH)
 
 
 # ── Step 7: Save demo data ─────────────────────────────────────────────────────
@@ -403,7 +429,6 @@ def save_demo_data():
             "id": "22222222-2222-2222-2222-222222222201",
             "email": "tech@demo.xai",
             "name": "Tech Enthusiast",
-            "password": "Demo1234!",
             "favourite_category": "Electronics",
             "description": "Loves the latest gadgets, always researching tech reviews.",
         },
@@ -411,7 +436,6 @@ def save_demo_data():
             "id": "22222222-2222-2222-2222-222222222202",
             "email": "books@demo.xai",
             "name": "Book Lover",
-            "password": "Demo1234!",
             "favourite_category": "Books",
             "description": "Voracious reader across non-fiction, productivity, and science.",
         },
@@ -419,7 +443,6 @@ def save_demo_data():
             "id": "22222222-2222-2222-2222-222222222203",
             "email": "fashion@demo.xai",
             "name": "Fashion Fan",
-            "password": "Demo1234!",
             "favourite_category": "Clothing",
             "description": "Style-conscious shopper who values quality and brand reputation.",
         },
@@ -445,39 +468,66 @@ def main():
     # 1. Load dataset
     df = load_dataset()
 
-    # 2. Feature engineering
-    X, y, groups, merged = engineer_features(df)
+    # 2. Split raw interactions before any target-derived feature exists
+    train_df, test_df = split_interactions(df)
+    feature_context = build_feature_context(train_df)
+    X_train, y_train, train_groups = engineer_features(
+        train_df, feature_context, leave_one_out=True
+    )
+    X_test, y_test, test_groups = engineer_features(
+        test_df, feature_context, leave_one_out=False
+    )
 
     # 3. Train model
-    model, X_train, X_test, y_test, test_user_ids = train_model(X, y, groups)
+    model = train_model(
+        X_train,
+        y_train,
+        train_groups,
+        X_test,
+        y_test,
+        test_groups,
+    )
 
     # 4. Evaluate
-    ndcg, p5 = evaluate(model, X_test, y_test, test_user_ids)
+    ndcg, p5 = evaluate(model, X_test, y_test, test_groups)
 
     # 5. Save SHAP background
     save_shap_background(model, X_train)
 
     # 6. Save model artifacts
-    save_artifacts(model, FEATURE_COLUMNS)
+    save_artifacts(
+        model,
+        FEATURE_COLUMNS,
+        {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "dataset": "McAuley-Lab/Amazon-Reviews-2023/raw_review_All_Beauty",
+            "sample_size": int(len(df)),
+            "train_rows": int(len(train_df)),
+            "test_rows": int(len(test_df)),
+            "held_out_users": int(test_df["user_id"].nunique()),
+            "metrics": {
+                "ndcg_at_10": round(ndcg, 6),
+                "precision_at_5": round(p5, 6),
+            },
+            "leakage_controls": [
+                "complete users held out before feature engineering",
+                "rating aggregates learned from the training partition only",
+                "training aggregates use leave-one-out values",
+            ],
+        },
+    )
 
     # 7. Save demo data
     save_demo_data()
 
     logger.info("")
     logger.info("╔══════════════════════════════════════════════╗")
-    logger.info("║  Training complete! Next steps:             ║")
+    logger.info("║  Training complete. Next steps:             ║")
     logger.info("║                                             ║")
-    logger.info("║  1. Upload pkl files to Droplet:            ║")
-    logger.info("║     scp backend/models/*.pkl                ║")
-    logger.info("║         root@DROPLET_IP:~/xai-recommender/ ║")
-    logger.info("║         backend/models/                     ║")
-    logger.info("║                                             ║")
-    logger.info("║  2. Seed Supabase:                          ║")
+    logger.info("║  1. Review model_metadata.json.             ║")
+    logger.info("║  2. Upload via the key-only helper.         ║")
+    logger.info("║  3. Seed Supabase:                          ║")
     logger.info("║     py -3.11 backend/data/seed_demo_data.py║")
-    logger.info("║                                             ║")
-    logger.info("║  3. Fill DEMO_SCRIPT.md with these scores: ║")
-    logger.info("║     NDCG@10    = %.4f                  ║", ndcg)
-    logger.info("║     Precision@5 = %.4f                  ║", p5)
     logger.info("╚══════════════════════════════════════════════╝")
 
 

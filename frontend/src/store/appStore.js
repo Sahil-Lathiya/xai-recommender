@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware'
 export const DEMO_USERS = [
   {
     id: '22222222-2222-2222-2222-222222222201',
+    persona: 'tech',
     name: 'Tech Enthusiast',
     email: 'tech@demo.xai',
     emoji: '💻',
@@ -11,6 +12,7 @@ export const DEMO_USERS = [
   },
   {
     id: '22222222-2222-2222-2222-222222222202',
+    persona: 'books',
     name: 'Book Lover',
     email: 'books@demo.xai',
     emoji: '📚',
@@ -18,6 +20,7 @@ export const DEMO_USERS = [
   },
   {
     id: '22222222-2222-2222-2222-222222222203',
+    persona: 'fashion',
     name: 'Fashion Fan',
     email: 'fashion@demo.xai',
     emoji: '👗',
@@ -34,7 +37,6 @@ const useAppStore = create(
       demoUsers: DEMO_USERS,
       loggedInUser: null,
       accessToken: null,
-      isAdminAuthenticated: false,
 
       setCurrentUser: (user) =>
         set({ currentUser: user, openExplanationId: null }),
@@ -48,14 +50,25 @@ const useAppStore = create(
       closeExplanation: () =>
         set({ openExplanationId: null }),
 
-      login: (user, token) =>
-        set({ loggedInUser: { ...user }, accessToken: token }),
+      login: (user, token) => {
+        const demoUser = DEMO_USERS.find((candidate) => candidate.id === user.user_id)
+        set({
+          loggedInUser: { ...user },
+          accessToken: token,
+          ...(demoUser ? { currentUser: demoUser } : {}),
+        })
+      },
+
+      switchDemoUser: (user, loggedInUser, token) =>
+        set({
+          currentUser: user,
+          loggedInUser: { ...loggedInUser },
+          accessToken: token,
+          openExplanationId: null,
+        }),
 
       logout: () =>
-        set({ loggedInUser: null, accessToken: null, isAdminAuthenticated: false }),
-
-      setAdminAuthenticated: (val) =>
-        set({ isAdminAuthenticated: val }),
+        set({ loggedInUser: null, accessToken: null }),
     }),
     {
       name: 'xai-app-store',
@@ -63,7 +76,6 @@ const useAppStore = create(
         darkMode: s.darkMode,
         loggedInUser: s.loggedInUser,
         accessToken: s.accessToken,
-        // isAdminAuthenticated intentionally omitted — session-only security gate
       }),
     }
   )

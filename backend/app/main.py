@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import resource
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -126,8 +127,12 @@ async def global_exception_handler(request: Request, exc: Exception):
 # ── Health endpoint ─────────────────────────────────────────────────────────────
 @app.get("/health", tags=["health"])
 async def health_check():
-    process = psutil.Process(os.getpid())
-    memory_mb = round(process.memory_info().rss / 1024 / 1024, 1)
+    try:
+        process = psutil.Process(os.getpid())
+        memory_mb = round(process.memory_info().rss / 1024 / 1024, 1)
+    except psutil.Error:
+        # Some sandboxed runtimes hide the current PID from procfs.
+        memory_mb = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
     db_ok = await check_db_health()
 
     return {

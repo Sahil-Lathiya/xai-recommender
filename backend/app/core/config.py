@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from typing import List
 
 
@@ -24,12 +24,12 @@ class Settings(BaseSettings):
     OPENAI_HARD_LIMIT_USD: float = 10.0
 
     # Security
-    SECRET_KEY: str = "change-this-in-production-use-32-chars"
+    SECRET_KEY: str = "development-only-change-me"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
 
     # App
-    ENVIRONMENT: str = "production"
+    ENVIRONMENT: str = "development"
     CORS_ORIGINS: str = "https://your-app.vercel.app"
     PORT: int = 8000
     LOG_LEVEL: str = "INFO"
@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     MODEL_PATH: str = "./models/saved_model.pkl"
     SHAP_BACKGROUND_PATH: str = "./models/shap_background.pkl"
     FEATURE_COLUMNS_PATH: str = "./models/feature_columns.pkl"
+    MODEL_METADATA_PATH: str = "./models/model_metadata.json"
 
     # Amazon / Scavio
     SCAVIO_API_KEY: str = ""
@@ -49,6 +50,13 @@ class Settings(BaseSettings):
         if v and not v.startswith("postgresql+asyncpg://"):
             raise ValueError("SUPABASE_DB_URL must use postgresql+asyncpg:// scheme")
         return v
+
+    @model_validator(mode="after")
+    def validate_production_security(self):
+        if self.ENVIRONMENT.lower() == "production":
+            if len(self.SECRET_KEY) < 32 or self.SECRET_KEY == "development-only-change-me":
+                raise ValueError("Production SECRET_KEY must be a unique value of at least 32 characters")
+        return self
 
     @property
     def cors_origins_list(self) -> List[str]:
