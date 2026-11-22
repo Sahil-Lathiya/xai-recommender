@@ -4,16 +4,8 @@ import Navbar from './components/Navbar/Navbar'
 import Home from './pages/Home'
 import Dashboard from './pages/Dashboard'
 import ProductDetail from './pages/ProductDetail'
-import Login from './pages/Login'
-import Register from './pages/Register'
 import Profile from './pages/Profile'
 import useAppStore from './store/appStore'
-
-function ProtectedRoute({ children }) {
-  const accessToken = useAppStore((s) => s.accessToken)
-  if (!accessToken) return <Navigate to="/login" replace />
-  return children
-}
 
 export default function App() {
   const darkMode = useAppStore((s) => s.darkMode)
@@ -31,36 +23,14 @@ export default function App() {
       <Navbar />
       <main className="pt-16">
         <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route
-            path="/"
-            element={
-              <ProtectedRoute>
-                <Home />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/dashboard"
-            element={<Dashboard />}
-          />
-          <Route
-            path="/product/:id"
-            element={
-              <ProtectedRoute>
-                <ProductDetail />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/profile"
-            element={
-              <ProtectedRoute>
-                <Profile />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/" element={<Home />} />
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/product/:id" element={<ProductDetail />} />
+          <Route path="/profile" element={<Profile />} />
+          {/* Accounts needed the retired API; old links land on the demo. */}
+          <Route path="/login" element={<Navigate to="/" replace />} />
+          <Route path="/register" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </div>

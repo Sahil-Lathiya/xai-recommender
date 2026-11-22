@@ -1,5 +1,6 @@
+import { useEffect } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { X, Bot, Cpu, AlertCircle, Loader2, ArrowLeft, ExternalLink } from 'lucide-react'
+import { X, Bot, Cpu, AlertCircle, Loader2, ArrowLeft, ExternalLink, Activity } from 'lucide-react'
 import { useExplanation } from '../../hooks/useExplanation'
 import CounterfactualCard from './CounterfactualCard'
 import SHAPWaterfall from '../Charts/SHAPWaterfall'
@@ -29,8 +30,64 @@ function MatchBadge({ score }) {
       </div>
       <div>
         <p className="text-slate-100 font-semibold text-sm">{label} match</p>
-        <p className="text-slate-500 text-xs mt-0.5">Overall recommendation confidence</p>
+        <p className="text-slate-500 text-xs mt-0.5">Relative strength within this persona&apos;s top 5</p>
       </div>
+    </div>
+  )
+}
+
+function RankBadge({ rank, total, persona }) {
+  return (
+    <div className="flex items-center gap-3 p-4 rounded-xl bg-slate-800/60 border border-slate-700/50">
+      <div className="text-4xl font-bold tabular-nums text-slate-200">#{rank}</div>
+      <div>
+        <p className="text-slate-100 font-semibold text-sm">Rank {rank} of {total}</p>
+        <p className="text-slate-500 text-xs mt-0.5">
+          Not in the top 5 for {persona} — shown because it matched your search
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function SummaryBlock({ data }) {
+  if (data.llm_explanation) {
+    const isGpt = data.summary_source === 'gpt-4o-mini'
+    return (
+      <div className="rounded-xl border border-blue-400/30 bg-blue-400/5 p-4">
+        <div className="flex items-center gap-2 mb-3">
+          <div className="w-7 h-7 rounded-lg bg-blue-400/15 flex items-center justify-center">
+            <Bot size={14} className="text-blue-400" />
+          </div>
+          <span className="text-blue-300 text-xs font-semibold uppercase tracking-wide">
+            Why this was recommended
+          </span>
+          <span className="ml-auto badge whitespace-nowrap flex-shrink-0 bg-blue-400/10 text-blue-400 border border-blue-400/20 text-xs">
+            {isGpt ? 'GPT-4o-mini' : 'Template'}
+          </span>
+        </div>
+        <p className="text-slate-200 text-sm leading-relaxed">{data.llm_explanation}</p>
+        <p className="text-slate-500 text-[11px] mt-2">
+          {isGpt ? 'Written once by GPT-4o-mini from the SHAP reasons, then frozen for this demo.'
+                 : 'Deterministic template built from the SHAP reasons.'}
+        </p>
+      </div>
+    )
+  }
+  return (
+    <div className="rounded-xl border border-slate-600/40 bg-slate-800/40 p-4">
+      <div className="flex items-center gap-2 mb-3">
+        <div className="w-7 h-7 rounded-lg bg-slate-700/60 flex items-center justify-center">
+          <Activity size={14} className="text-slate-300" />
+        </div>
+        <span className="text-slate-300 text-xs font-semibold uppercase tracking-wide">
+          Model readout
+        </span>
+        <span className="ml-auto badge whitespace-nowrap flex-shrink-0 bg-slate-700/40 text-slate-300 border border-slate-600/40 text-xs">
+          SHAP
+        </span>
+      </div>
+      <p className="text-slate-200 text-sm leading-relaxed">{data.signal_summary}</p>
     </div>
   )
 }
@@ -42,8 +99,7 @@ function PanelContent({ recommendationId, onClose }) {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-3 text-slate-400">
         <Loader2 size={28} className="animate-spin text-cyan-400" />
-        <p className="text-sm">Generating explanation…</p>
-        <p className="text-xs text-slate-500">Running SHAP + GPT-4o-mini</p>
+        <p className="text-sm">Loading explanation…</p>
       </div>
     )
   }
@@ -59,7 +115,7 @@ function PanelContent({ recommendationId, onClose }) {
 
   if (!data) return null
 
-  const { product, shap_values, llm_explanation, counterfactual, confidence_score } = data
+  const { product, shap_values, counterfactual, confidence_score } = data
   const amazonUrl = product.amazon_url || `https://www.amazon.co.uk/s?k=${encodeURIComponent(product.name)}`
   const categoryColor = CATEGORY_COLORS[product.category] || 'bg-slate-600/20 text-slate-400 border-slate-600/30'
   const fallbackEmoji = CATEGORY_EMOJI[product.category] || '📦'
@@ -113,29 +169,17 @@ function PanelContent({ recommendationId, onClose }) {
         </h3>
       </div>
 
-      {/* Match score — prominent */}
-      <MatchBadge score={confidence_score} />
+      {/* Match score for top-5 picks, model rank for other catalogue items */}
+      {data.in_top_n && confidence_score != null
+        ? <MatchBadge score={confidence_score} />
+        : <RankBadge rank={data.rank} total={data.total_ranked} persona={data.persona_name} />}
 
-      {/* LLM explanation */}
-      <div className="rounded-xl border border-blue-400/30 bg-blue-400/5 p-4">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="w-7 h-7 rounded-lg bg-blue-400/15 flex items-center justify-center">
-            <Bot size={14} className="text-blue-400" />
-          </div>
-          <span className="text-blue-300 text-xs font-semibold uppercase tracking-wide">
-            Why this was recommended
-          </span>
-          <span className="ml-auto badge bg-blue-400/10 text-blue-400 border border-blue-400/20 text-xs">
-            GPT-4o-mini
-          </span>
-        </div>
-        <p className="text-slate-200 text-sm leading-relaxed">{llm_explanation}</p>
-      </div>
+      <SummaryBlock data={data} />
 
       {/* SHAP chart — top 5 features, human labels */}
       <div>
         <h4 className="text-slate-300 text-xs font-semibold uppercase tracking-wide mb-3">
-          What drove this recommendation
+          What drove this score (SHAP)
         </h4>
         <SHAPWaterfall contributions={shap_values?.feature_contributions || []} limit={5} />
       </div>
@@ -160,9 +204,7 @@ function PanelContent({ recommendationId, onClose }) {
       {/* Footer */}
       <div className="flex items-center justify-center gap-2 pt-1 border-t border-slate-700/50">
         <Cpu size={12} className="text-slate-500" />
-        <span className="text-slate-500 text-xs">
-          {data.powered_by || 'XGBoost + SHAP + GPT-4o-mini'}
-        </span>
+        <span className="text-slate-500 text-xs">{data.powered_by}</span>
       </div>
     </div>
   )
@@ -172,6 +214,14 @@ export default function ExplanationPanel() {
   const openExplanationId = useAppStore((s) => s.openExplanationId)
   const closeExplanation = useAppStore((s) => s.closeExplanation)
   const isOpen = !!openExplanationId
+
+  // Close on Escape
+  useEffect(() => {
+    if (!isOpen) return undefined
+    const onKey = (e) => { if (e.key === 'Escape') closeExplanation() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isOpen, closeExplanation])
 
   return (
     <AnimatePresence>
@@ -191,6 +241,9 @@ export default function ExplanationPanel() {
             className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-md
                        bg-slate-900 border-l border-slate-700/60
                        shadow-2xl flex flex-col"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Recommendation explanation"
             initial={{ x: '100%', opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: '100%', opacity: 0 }}
@@ -199,7 +252,7 @@ export default function ExplanationPanel() {
             {/* Panel header */}
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-700/50">
               <div className="flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+                <div className="w-2 h-2 rounded-full bg-cyan-400" />
                 <span className="text-slate-100 font-semibold text-sm">
                   Why was this recommended?
                 </span>

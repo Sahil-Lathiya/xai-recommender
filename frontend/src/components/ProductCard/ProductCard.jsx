@@ -1,26 +1,17 @@
 import { motion } from 'framer-motion'
 import { Star, Zap } from 'lucide-react'
 import { clsx } from 'clsx'
-import useAppStore from '../../store/appStore'
-import { useTrackAndRefresh } from '../../hooks/useTrackAndRefresh'
 
 const CATEGORY_COLORS = {
-  Electronics: 'bg-cyan-400/15 text-cyan-400 border-cyan-400/30',
-  Books:       'bg-violet-400/15 text-violet-400 border-violet-400/30',
-  Clothing:    'bg-pink-400/15 text-pink-400 border-pink-400/30',
-  Home:        'bg-amber-400/15 text-amber-400 border-amber-400/30',
-}
-
-const CATEGORY_EMOJI = {
-  Electronics: '📱',
-  Books:       '📚',
-  Clothing:    '👗',
-  Home:        '🏠',
+  Electronics: 'bg-cyan-400/15 text-cyan-600 dark:text-cyan-400 border-cyan-400/30',
+  Books:       'bg-violet-400/15 text-violet-600 dark:text-violet-400 border-violet-400/30',
+  Clothing:    'bg-pink-400/15 text-pink-600 dark:text-pink-400 border-pink-400/30',
+  Home:        'bg-amber-400/15 text-amber-600 dark:text-amber-400 border-amber-400/30',
 }
 
 function StarRating({ rating }) {
   return (
-    <div className="flex items-center gap-0.5">
+    <div className="flex items-center gap-0.5" aria-label={`Rated ${rating.toFixed(1)} out of 5`}>
       {[1, 2, 3, 4, 5].map((star) => (
         <Star
           key={star}
@@ -38,49 +29,41 @@ function StarRating({ rating }) {
 }
 
 function ConfidencePill({ score }) {
+  // Dark backing keeps the pill legible on bright product photos.
   const color =
     score >= 80
-      ? 'bg-cyan-400/15 text-cyan-400 border-cyan-400/30'
+      ? 'bg-slate-900/75 text-cyan-300 border-cyan-400/40'
       : score >= 60
-      ? 'bg-amber-400/15 text-amber-400 border-amber-400/30'
-      : 'bg-slate-600/30 text-slate-400 border-slate-600/30'
+      ? 'bg-slate-900/75 text-amber-300 border-amber-400/40'
+      : 'bg-slate-900/75 text-slate-300 border-slate-500/40'
 
   return (
-    <span className={clsx('badge border text-xs font-semibold', color)}>
+    <span className={clsx('badge border text-xs font-semibold backdrop-blur-sm', color)}>
       {score}% match
     </span>
   )
 }
 
+function RankPill({ rank, total }) {
+  return (
+    <span
+      className="badge border text-xs font-semibold backdrop-blur-sm bg-slate-900/60 text-slate-200 border-slate-500/40"
+      title={`Position ${rank} of ${total} in this persona's model ranking`}
+    >
+      #{rank} of {total}
+    </span>
+  )
+}
+
 export default function ProductCard({ recommendation, onExplain }) {
-  const { product, score, confidence_score, top_reason, recommendation_id } =
+  const { product, confidence_score, top_reason, recommendation_id, rank, total_ranked, in_top_n } =
     recommendation
-
-  const loggedInUser = useAppStore((s) => s.loggedInUser)
-  const currentUser  = useAppStore((s) => s.currentUser)
-  const accessToken  = useAppStore((s) => s.accessToken)
-
-  // Resolve active user: prefer logged-in user, fall back to demo selector
-  const userId = loggedInUser?.user_id ?? currentUser?.id ?? null
-  const token  = accessToken ?? null
-
-  const trackAndRefresh = useTrackAndRefresh(userId, token)
 
   const categoryColor =
     CATEGORY_COLORS[product.category] ||
     'bg-slate-600/20 text-slate-400 border-slate-600/30'
 
-  const fallbackEmoji = CATEGORY_EMOJI[product.category] || '📦'
   const amazonUrl = product.amazon_url || null
-
-  function handleWhyClick() {
-    onExplain(recommendation_id, product.id)
-    trackAndRefresh(product.id, 'click')
-  }
-
-  function handleBuyClick() {
-    trackAndRefresh(product.id, 'click')
-  }
 
   return (
     <motion.div
@@ -103,7 +86,9 @@ export default function ProductCard({ recommendation, onExplain }) {
           }}
         />
         <div className="absolute top-2 right-2">
-          <ConfidencePill score={confidence_score} />
+          {in_top_n && confidence_score != null
+            ? <ConfidencePill score={confidence_score} />
+            : <RankPill rank={rank} total={total_ranked} />}
         </div>
       </div>
 
@@ -139,25 +124,22 @@ export default function ProductCard({ recommendation, onExplain }) {
 
       {/* Action row */}
       <div className="mt-auto flex flex-col gap-2">
-        {/* Why Recommended? */}
         <motion.button
-          onClick={handleWhyClick}
+          onClick={() => onExplain(recommendation_id)}
           className="flex items-center justify-center gap-2 w-full py-2 rounded-lg
-                     bg-cyan-400/10 border border-cyan-400/30 text-cyan-400 text-sm font-medium
+                     bg-cyan-400/10 border border-cyan-400/30 text-cyan-600 dark:text-cyan-400 text-sm font-medium
                      hover:bg-cyan-400/20 hover:border-cyan-400/60 transition-colors duration-200"
           whileTap={{ scale: 0.97 }}
         >
           <Zap size={14} />
-          Why Recommended?
+          {in_top_n ? 'Why Recommended?' : 'Why this rank?'}
         </motion.button>
 
-        {/* Buy on Amazon — only shown if URL exists */}
         {amazonUrl && (
           <a
             href={amazonUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={handleBuyClick}
             className="flex items-center justify-center gap-1.5 w-full py-2 rounded-lg
                        text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ backgroundColor: '#FF9900' }}

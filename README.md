@@ -16,10 +16,49 @@
 
 Every AI recommendation system answers *what*. This one also answers *why*.
 
-XAI Recommender combines an XGBoost learning-to-rank model with SHAP TreeExplainer and GPT-4o-mini to deliver real-time product recommendations with mathematically exact feature-level explanations and plain-English summaries — deployed on a live cloud stack with a React dashboard.
+XAI Recommender combines an XGBoost learning-to-rank model with SHAP TreeExplainer and GPT-4o-mini to deliver product recommendations with mathematically exact feature-level explanations and plain-English summaries.
 
-**Live demo:** `https://www.xairecommender.me`  
-**API docs:** `http://178.128.168.101/docs`
+**Demo:** [www.xairecommender.me](https://www.xairecommender.me) — static demo (see below)
+
+---
+
+## Current status: zero-cost static demo (since Nov 2026)
+
+The paid live stack (FastAPI on a DigitalOcean droplet, Supabase PostgreSQL, OpenAI) has been
+retired. The public site is now a **static React build on Vercel's free tier** that makes
+**no backend, database or LLM calls** — it cannot go down and costs nothing beyond the domain.
+
+What the demo shows is real output, frozen once:
+
+| Data | Source |
+|---|---|
+| Rankings & scores | the trained `XGBRanker` (`backend/models/saved_model.pkl`), run offline |
+| SHAP values | exact TreeSHAP from the production explainer (they sum to each model score) |
+| Card reasons, counterfactuals | the backend's own code (`app/ml`, `app/api/routes`) imported by the build script |
+| Plain-English summaries | one capped GPT-4o-mini batch (15 calls), cached in `scripts/static_demo/llm_summaries.json` |
+| Catalogue & personas | the 23 seeded products + 30 seeded interactions; product images self-hosted in `frontend/public/products/` |
+
+```powershell
+# Rebuild the snapshot (offline; reuses cached summaries — no API calls)
+py -3.11 scripts/build_static_demo.py
+# Output: frontend/src/data/demo-snapshot.json   (model .pkl files must be in backend/models/)
+```
+
+The production build injects a Content-Security-Policy with `connect-src 'self'`, so the
+browser itself blocks any request to another origin.
+
+### Reviving the full live version
+
+The last full-stack frontend is tagged **`live-final-2026-05-30`**; the backend code in this repo
+is unchanged. The unmerged branch `agent/xai-security-credibility` adds server-side auth
+hardening and should be the starting point for any revival.
+
+1. Create a Supabase project, run `supabase/migrations/001_initial.sql`, then `py -3.11 backend/data/seed_demo_data.py`.
+2. Provision a server (DigitalOcean / Render / Fly), copy `backend/.env.example` → `.env` with **new** keys, upload `backend/models/*.pkl`, run `docker compose -f docker-compose.prod.yml up -d`.
+3. Point an `api` DNS record at it and issue TLS (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+4. Restore the API frontend: `git checkout live-final-2026-05-30 -- frontend` (or merge the security branch), set `VITE_API_BASE_URL` in Vercel, push to `main`.
+
+> The architecture, cost and API sections below describe the **retired** live system.
 
 ---
 
@@ -122,7 +161,7 @@ LOCAL TRAINING ONLY (never runs on server):
 | Icons | Lucide React |
 | Deployment | Vercel (edge CDN, auto-deploy on push) |
 
-### Infrastructure
+### Infrastructure (retired live stack — the static demo costs only the domain)
 | Service | Plan | Cost |
 |---------|------|------|
 | DigitalOcean Droplet | 2GB RAM / 1 CPU / 50GB SSD / Frankfurt | $12/mo |
@@ -334,8 +373,7 @@ xai-recommender/
 
 | Metric | Score |
 |--------|-------|
-| NDCG@10 | *(run `py -3.11 scripts/train_local.py` to generate)* |
-| Precision@5 | *(run `py -3.11 scripts/train_local.py` to generate)* |
+| NDCG@10 / Precision@5 | **Not published** — the earlier split leaked holdout aggregates into features, so those figures were withdrawn |
 | Training data | 50,000 Amazon Reviews 2023 (All_Beauty subset) |
 | Features | 8 engineered features |
 | Model | XGBRanker (rank:pairwise, 200 estimators, max_depth=6) |

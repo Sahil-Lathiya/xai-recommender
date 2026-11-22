@@ -15,15 +15,8 @@ const CustomTooltip = ({ active, payload }) => {
 }
 
 export default function CategoryPie({ data = [] }) {
-  if (!data.length) {
-    const fallback = [
-      { name: 'Electronics', value: 42 },
-      { name: 'Books', value: 28 },
-      { name: 'Clothing', value: 18 },
-      { name: 'Home', value: 12 },
-    ]
-    data = fallback
-  }
+  // Never draw placeholder numbers: no data, no chart.
+  if (!data.length) return null
 
   const colored = data.map((d, i) => ({ ...d, fill: COLORS[i % COLORS.length] }))
 

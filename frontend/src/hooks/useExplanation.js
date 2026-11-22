@@ -5,9 +5,8 @@ export function useExplanation(recommendationId) {
   return useQuery({
     queryKey: ['explanation', recommendationId],
     queryFn: () => getExplanation(recommendationId),
-    staleTime: 300_000,
-    gcTime: 300_000,
+    staleTime: Infinity,
     enabled: !!recommendationId,
-    retry: 1,
+    retry: false,
   })
 }

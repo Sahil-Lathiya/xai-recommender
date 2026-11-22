@@ -1,5 +1,7 @@
 # Deployment Guide — XAI Recommender
 
+> **Retired live stack.** This guide documents the original FastAPI + Supabase + DigitalOcean deployment. The public site is now a zero-cost static demo — see "Current status" and "Reviving the full live version" in [README.md](README.md).
+
 Full production deployment: **DigitalOcean Droplet** (backend API) + **Vercel** (frontend) + **Supabase** (database).
 
 ---
